@@ -52,9 +52,10 @@ class UseAppTool(
             val control = AppControl(reader, own)
             target?.let { (pkg, label) ->
                 val before = control.topPackage()
-                if (before != pkg) {
+                if (before != pkg && reachedFrom[before] != pkg) {
                     val intent = context.packageManager.getLaunchIntentForPackage(pkg)
-                        ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        // From its main screen: resumed, Settings came back on System update, another app's screen.
+                        ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
                         ?: return@during error("$label cannot be opened")
                     runCatching { launcher.launch(intent, leavesPanel = false) }
                         .onFailure { return@during error("could not open $label") }
@@ -64,6 +65,7 @@ class UseAppTool(
                 }
             }
             val pkg = poll(SETTLE_MS) { control.topPackage() } ?: return@during error("no app is open")
+            target?.first?.let { wanted -> if (pkg != wanted) reachedFrom[pkg] = wanted }
             // A screen from a helper package the app cannot see (Settings' search) goes by the app's name.
             val app = labelOf(pkg) ?: target?.second ?: pkg
             if (step is AppStep.Tap) {
@@ -76,6 +78,9 @@ class UseAppTool(
                     // The app needs a moment to draw what the step changed, longer when it opens a new screen.
                     SystemClock.sleep(SETTLE_MS)
                     val screen = poll(OPEN_TIMEOUT_MS) { reader.read(own) }
+                    target?.first?.let { wanted ->
+                        screen?.packageName?.takeIf { it != wanted }?.let { reachedFrom[it] = wanted }
+                    }
                     JSONObject()
                         .put("done", outcome.what)
                         .put("app", app)
@@ -89,6 +94,12 @@ class UseAppTool(
             }
         }
     }
+
+    /**
+     * Screens of helper packages reached from an app, such as Settings' search: the next step in
+     * that app carries on there instead of starting the app again from its main screen.
+     */
+    private val reachedFrom = mutableMapOf<String?, String>()
 
     private fun propose(kind: Consequence.Kind, label: String, app: String, pkg: String, step: AppStep): String {
         val own = context.packageName

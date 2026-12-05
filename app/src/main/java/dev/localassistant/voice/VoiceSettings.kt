@@ -18,6 +18,8 @@ data class VoicePreferences(
     val voices: Map<String, VoicePack>,
     /** The voice keyboard starts listening as soon as it appears. */
     val keyboardListensOnOpen: Boolean = true,
+    /** The panel reopens in conversation mode when the user left it on. */
+    val conversationMode: Boolean = false,
 ) {
     /** The recognizer to use: the chosen one if installed, otherwise any installed one. */
     val activeSpeechToText: VoicePack?
@@ -55,6 +57,7 @@ class VoiceSettings(private val context: Context) {
             .putString(KEY_VOICE_ES, next.voices["es"]?.id)
             .putString(KEY_VOICE_EN, next.voices["en"]?.id)
             .putBoolean(KEY_KEYBOARD_LISTENS, next.keyboardListensOnOpen)
+            .putBoolean(KEY_CONVERSATION, next.conversationMode)
             .apply()
         _state.value = next
     }
@@ -68,6 +71,7 @@ class VoiceSettings(private val context: Context) {
             prefs.getString(key, null)?.let(VoicePack::byId)?.let { language to it }
         }.toMap(),
         keyboardListensOnOpen = prefs.getBoolean(KEY_KEYBOARD_LISTENS, true),
+        conversationMode = prefs.getBoolean(KEY_CONVERSATION, false),
     )
 
     private fun defaultLanguage() = if (Locale.getDefault().language == "en") "en" else "es"
@@ -80,5 +84,6 @@ class VoiceSettings(private val context: Context) {
         const val KEY_VOICE_ES = "voice_es"
         const val KEY_VOICE_EN = "voice_en"
         const val KEY_KEYBOARD_LISTENS = "keyboard_listens_on_open"
+        const val KEY_CONVERSATION = "conversation_mode"
     }
 }
