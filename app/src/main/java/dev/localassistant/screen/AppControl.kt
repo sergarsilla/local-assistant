@@ -114,6 +114,8 @@ class AppControl(private val service: AccessibilityService, private val ownPacka
             .filter { it.isVisibleToUser && accept(it) }
             .mapNotNull { node -> labelOf(node)?.let { label -> Triple(node, label, LabelMatch.score(label, target)) } }
             .filter { (_, _, score) -> score < LabelMatch.NONE }
+            // A search box holding the words just typed matches them exactly; the result below it is meant.
+            .map { (node, label, score) -> Triple(node, label, if (node.isEditable) score + EDITABLE_PENALTY else score) }
             .sortedBy { (_, _, score) -> score }
         val best = ranked.firstOrNull() ?: return null
         // A near spelling is only trusted when nothing else on screen is spelt as near.
@@ -131,11 +133,14 @@ class AppControl(private val service: AccessibilityService, private val ownPacka
         nodes(node).drop(1).firstNotNullOfOrNull { child -> child.takeIf { it.isVisibleToUser }?.let(::labelOf) }
 
     private fun topRoot(): AccessibilityNodeInfo? =
-        service.windows
+        windowsOf(service)
             .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
             .sortedByDescending { it.layer }
             .mapNotNull { it.root }
             .firstOrNull { it.packageName?.toString() != ownPackage }
+
+    private fun windowsOf(service: AccessibilityService) =
+        (service as? AppReaderService)?.freshWindows() ?: service.windows
 
     private fun nodes(root: AccessibilityNodeInfo): List<AccessibilityNodeInfo> {
         val out = mutableListOf<AccessibilityNodeInfo>()
@@ -158,6 +163,7 @@ class AppControl(private val service: AccessibilityService, private val ownPacka
         const val MAX_NODES = 2_000
         const val MAX_LABELS = 40
         const val TAP_MS = 50L
+        const val EDITABLE_PENALTY = 500
     }
 }
 

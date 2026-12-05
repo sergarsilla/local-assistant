@@ -35,7 +35,18 @@ class AppReaderService : AccessibilityService() {
      * The topmost app window that is not [ownPackage], so the panel on top of it is skipped, or
      * only [onlyPackage] when given. Null when no such window is on screen.
      */
+    /**
+     * The windows on screen now. The service asks for no window events, so the system never tells
+     * its cache that a window changed: without clearing it, the app just opened went unseen and
+     * the previous screen was read instead.
+     */
+    fun freshWindows(): List<AccessibilityWindowInfo> {
+        clearCache()
+        return windows
+    }
+
     fun read(ownPackage: String, onlyPackage: String? = null): AppScreen? {
+        val windows = freshWindows()
         val candidates = windows
             .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
             .sortedByDescending { it.layer }
@@ -46,6 +57,11 @@ class AppReaderService : AccessibilityService() {
             val text = ScreenText.from(root)
             if (text.isNotBlank()) return AppScreen(pkg, text)
         }
+        android.util.Log.d(
+            "AppReaderService",
+            "Nothing readable in ${windows.size} windows: " +
+                windows.joinToString { "${it.type}/${it.layer}/${it.root?.packageName}" },
+        )
         return null
     }
 

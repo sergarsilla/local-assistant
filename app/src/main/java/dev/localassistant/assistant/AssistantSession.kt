@@ -122,7 +122,10 @@ class AssistantSession(context: Context) :
         // they compete with the panel's own first frames, so they wait until it is on screen:
         // the user is still reading it, and nothing they can do needs the model this soon.
         val returning = args?.getBoolean(AssistantService.EXTRA_RETURNING, false) == true
-        val willListen = !returning && (byWakeWord || AssistantRuntime.voiceSettings.state.value.listenOnOpen)
+        val voicePrefs = AssistantRuntime.voiceSettings.state.value
+        // Conversation mode carries on after the panel stepped aside for an app, too.
+        val converse = voicePrefs.conversationMode
+        val willListen = converse || (!returning && (byWakeWord || voicePrefs.listenOnOpen))
         afterFirstFrame {
             stopPanning()
             AssistantRuntime.engine.preload(chat::preface)
@@ -137,7 +140,7 @@ class AssistantSession(context: Context) :
         AssistantRuntime.tools.hidePanel = { mainHandler.post { hide() } }
         AssistantRuntime.tools.releasePanel = { mainHandler.post { release() } }
         AssistantRuntime.tools.onPanelShown()
-        if (willListen) voice.startListening()
+        if (converse) voice.startConversation() else if (willListen) voice.startListening()
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
         Log.i(AssistantService.TAG, "Session shown, flags=$showFlags")
         logFirstFrame()

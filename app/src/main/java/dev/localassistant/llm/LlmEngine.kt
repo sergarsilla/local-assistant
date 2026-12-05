@@ -38,6 +38,9 @@ sealed interface GenerationEvent {
     /** The model asked for a tool; the caller runs it and continues the conversation. */
     data class ToolRequest(val call: ToolCall) : GenerationEvent
     data class Finished(val stats: GenerationStats?) : GenerationEvent
+
+    /** The engine ran a tool itself mid-reply; what it wrote before is a preamble, not the answer. */
+    data object ToolRan : GenerationEvent
 }
 
 /** A loaded model. Implementations are not thread-safe: one generation at a time. */
