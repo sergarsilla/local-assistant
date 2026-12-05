@@ -420,6 +420,12 @@ class ChatSession(
                         }
                     }
                     is GenerationEvent.ToolRequest -> requested += event.call
+                    // "I'll look it up now." stayed glued to the answer that followed the search.
+                    GenerationEvent.ToolRan -> {
+                        replyText = ""
+                        spoken = ""
+                        showReply("")
+                    }
                     is GenerationEvent.Finished -> event.stats?.let {
                         Log.i(
                             TAG,
@@ -485,6 +491,9 @@ class ChatSession(
             appendLine(">>>")
         }
         append(question)
+        // A few words heard in English, or a tool answering in English, turned Spanish chats
+        // English despite the system prompt; a reminder next to every question holds it.
+        if (language() == "es") append("\n(Responde en español.)")
     }
 
     /**
@@ -520,6 +529,12 @@ class ChatSession(
                 append("If a request is ambiguous, make the most reasonable assumption and say which you made, ")
                 append("rather than asking a question back. ")
 
+                // Without this it told the user it could not open Settings, then repeated that for
+                // the rest of the chat although open_app and use_app were offered.
+                append("You can open apps, read what any app shows, and tap, type and scroll inside apps for the user, ")
+                append("including Settings and WhatsApp. Never say you cannot do something one of your tools does; ")
+                append("call the tool instead, even if you said otherwise earlier in this conversation. ")
+                append("Never say you did something unless a tool call in this turn did it. ")
                 append("Tools do things on the phone. Call one only when the user asks for the thing it does: ")
                 append("a question about facts, arithmetic, or how something works is never a tool call, however ")
                 append("many numbers or times it mentions. When a tool fits, call it instead of explaining how the ")
@@ -530,8 +545,11 @@ class ChatSession(
                 append("for the answer and never repeat them back. ")
 
                 if (canSearch) {
-                    append("Use web_search only for facts that change and that you cannot already know, such as news, ")
-                    append("prices, or today's weather. Answer everything else from your own knowledge.")
+                    append("Use web_search whenever the user asks you to search or look something up, and for ")
+                    append("facts about specific people, companies, products, prices, news or weather, and for ")
+                    append("where to find a setting or option in a specific program, game, app or device ")
+                    append("(Betaflight, a router, a console), which you would otherwise guess. ")
+                    append("Answer general knowledge and conversation from your own knowledge.")
                 } else {
                     append("You have no internet access. If something needs current information, say so in one sentence.")
                 }

@@ -42,6 +42,10 @@ class LiteRtEngine private constructor(
     private var conversation: Conversation? = null
     private var conversationTools: List<AssistantTool> = emptyList()
 
+    /** Tells the reply being streamed that a tool ran inside it. */
+    @Volatile
+    private var onToolRan: (() -> Unit)? = null
+
     /** Messages the live conversation already holds; null when it must be rebuilt. */
     private var conversationHistory: List<ChatMessage>? = null
 
@@ -75,6 +79,7 @@ class LiteRtEngine private constructor(
         // cancelled turn has really stopped; closing the conversation before that crashes natively.
         val text = Channel<String>(Channel.UNLIMITED)
         val stopped = CompletableDeferred<Unit>()
+        onToolRan = { text.trySend(TOOL_RAN) }
         active.sendMessageAsync(
             userMessage(prompt),
             object : MessageCallback {
@@ -96,6 +101,11 @@ class LiteRtEngine private constructor(
         )
         try {
             for (chunk in text) {
+                if (chunk === TOOL_RAN) {
+                    reply.clear()
+                    emit(GenerationEvent.ToolRan)
+                    continue
+                }
                 if (chunk.isEmpty()) continue
                 if (firstChunkAt == 0L) firstChunkAt = SystemClock.elapsedRealtime()
                 chunks++
@@ -104,6 +114,7 @@ class LiteRtEngine private constructor(
             }
             completed = true
         } finally {
+            onToolRan = null
             if (completed) {
                 conversationHistory = (messages + ChatMessage(Role.ASSISTANT, reply.toString())).withoutImages()
             } else {
@@ -164,6 +175,7 @@ class LiteRtEngine private constructor(
 
                             override fun execute(paramsJsonString: String) =
                                 assistantTool.run(JSONObject(paramsJsonString)).also {
+                                    onToolRan?.invoke()
                                     Log.i(TAG, "Tool ${assistantTool.name}(${loggable(paramsJsonString)}) -> ${loggable(it.take(120))}")
                                 }
                         },
@@ -188,6 +200,9 @@ class LiteRtEngine private constructor(
     companion object {
         private const val TAG = "LiteRtEngine"
         private const val CANCEL_WAIT_MS = 3_000L
+
+        /** Compared by identity, so no text the model writes can be mistaken for it. */
+        private val TOOL_RAN = String(charArrayOf('\u0000'))
 
         private val OVERFLOW_MESSAGES = listOf(
             "input token ids are too long",

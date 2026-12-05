@@ -101,7 +101,7 @@ class ScreenContext {
         fun mentionsScreen(question: String) = MENTIONS_SCREEN.containsMatchIn(question)
 
         private val MENTIONS_SCREEN = Regex(
-            "\\b(pantalla|esto|esta p[aá]gina|este (texto|art[ií]culo|mensaje|correo)|lo que (pone|dice|veo|hay)|" +
+            "\\b(pantalla|(lee|mira|resume|traduce|explica|qu[eé] (es|pone|significa)) esto|esto qu[eé] es|esta p[aá]gina|este (texto|art[ií]culo|mensaje|correo)|lo que (pone|veo)|" +
                 "res[uú]me(lo|me)?|resumen|trad[uú]ce(lo|me)?|screen|this (page|text|article|message|email)|" +
                 "what does (this|it) say|summari[sz]e|translate this)\\b",
             RegexOption.IGNORE_CASE,

@@ -48,7 +48,8 @@ class ReadAppTool(
         val (pkg, label) = InstalledLaunchers.find(context, wanted) ?: return error("app not found: $wanted")
         listener.onToolStarted(name, label)
         val intent = context.packageManager.getLaunchIntentForPackage(pkg)
-            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            // From its main screen: resumed, Settings came back on System update, another app's screen.
+            ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
             ?: return error("$label cannot be opened")
         return aside.during {
             runCatching { launcher.launch(intent, leavesPanel = false) }
