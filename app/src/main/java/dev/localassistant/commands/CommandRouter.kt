@@ -167,6 +167,7 @@ class CommandRouter {
     }
 
     private fun message(said: Said, spanish: Boolean): Command? {
+        groupMessage(said, spanish)?.let { return it }
         val match = MESSAGES.firstNotNullOfOrNull { it.find(said.folded) } ?: return null
         val recipient = said.original(match.groups[1]!!.range)
         val text = said.original(match.groups[2]!!.range).replaceFirstChar { it.uppercase() }
@@ -176,6 +177,25 @@ class CommandRouter {
             mapOf("recipient" to recipient, "text" to text),
             if (spanish) "Mensaje para $recipient preparado. Confírmalo en pantalla." else "Message to $recipient is ready. Confirm it on screen.",
             subject = recipient,
+        )
+    }
+
+    /**
+     * "Pregunta en el grupo family dónde estáis": groups are WhatsApp chats, never contacts, and the
+     * model read the group instead of writing to it.
+     */
+    private fun groupMessage(said: Said, spanish: Boolean): Command? {
+        val match = GROUP_MESSAGE.find(said.folded) ?: return null
+        val asking = match.groups[1]!!.value.startsWith("pregunta")
+        val group = said.original(match.groups[2]!!.range)
+        val body = match.groups[3] ?: match.groups[4]!!
+        var text = said.original(body.range).trim().trimEnd('?', '.').replaceFirstChar { it.uppercase() }
+        if (asking && !text.startsWith("¿")) text = "¿$text?"
+        return Command.Action(
+            "send_message",
+            mapOf("recipient" to group, "text" to text, "app" to "whatsapp"),
+            if (spanish) "Mensaje para $group preparado. Confírmalo en pantalla." else "Message to $group is ready. Confirm it on screen.",
+            subject = group,
         )
     }
 
@@ -359,6 +379,12 @@ class CommandRouter {
                 """\b(?:el )?tiempo (?:de |para |que hara )?(?:hoy|manana|esta semana|este fin de semana)\b|""" +
                 """\b(?:va a|will it) (?:llover|nevar|rain|snow)\b|""" +
                 """\b(?:temperatura|temperature) (?:en|de|hoy|manana|fuera|ahora|in|today|tomorrow|outside|now)\b""",
+        )
+        // The group's name ends where the message starts: at "que" or at a question word.
+        val GROUP_MESSAGE = Regex(
+            """^(pregunta(?:le|les)?|di(?:le|les)?|escribe(?:le|les)?|pon(?:le)?|manda(?:le)?|envia(?:le)?) (?:en|al|a|por) (?:el )?(?:grupo|chat)""" +
+                """(?: de whatsapp| del whatsapp)?(?: de| del)? (.+?)(?: de whatsapp| en whatsapp| por whatsapp)?""" +
+                """ (?:(?:que|si) (.+)|((?:donde|cuando|como|quien|cuanto|cuantos|a que|por que|que)\b.*))$""",
         )
         val MESSAGES = listOf(
             Regex(

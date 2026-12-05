@@ -122,7 +122,7 @@ class ToolRegistry(private val context: Context, apps: AppPreferences) {
         OpenAppTool(context, launcher, stepAside, listener),
         MapsTool(apps, installed, launcher, listener),
         CalendarTool(actions, listener),
-        SendMessageTool(actions, contacts, apps, installed, listener),
+        SendMessageTool(actions, contacts, apps, installed, listener, WhatsAppChat(context, launcher), stepAsideToAnswer),
         CallTool(launcher, contacts, listener),
         SiteSearchTool(launcher, listener),
         OpenLinkTool(launcher, listener),

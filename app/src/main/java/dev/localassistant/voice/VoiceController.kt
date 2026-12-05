@@ -129,7 +129,12 @@ class VoiceController(
         listenJob?.invokeOnCompletion { focus.release() }
     }
 
-    fun toggleConversation() = if (_conversation.value) stopConversation() else startConversation()
+    /** The user's own choice, so the panel opens the same way next time. */
+    fun toggleConversation() {
+        val on = !_conversation.value
+        settings.update { it.copy(conversationMode = on) }
+        if (on) startConversation() else stopConversation()
+    }
 
     /**
      * Keeps listening between turns. Both capture and playback run on the voice communication
