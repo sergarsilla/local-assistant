@@ -270,15 +270,18 @@ class SendMessageTool(
     private val preferences: AppPreferences,
     private val installed: InstalledApps,
     private val listener: ToolActivityListener,
+    private val whatsApp: WhatsAppChat? = null,
+    private val aside: PanelAside? = null,
 ) : AssistantTool {
     override val name = "send_message"
 
     override fun describe() = """
         {"name":"send_message",
-         "description":"Prepare a text message for the user to confirm.",
+         "description":"Prepare a message to a person or a group chat for the user to confirm.",
          "parameters":{"type":"object","properties":{
-           "recipient":{"type":"string","description":"Contact name or phone number."},
-           "text":{"type":"string"}},
+           "recipient":{"type":"string","description":"Contact name, group name or phone number."},
+           "text":{"type":"string"},
+           "app":{"type":"string","description":"whatsapp or sms, when the user names one."}},
           "required":["recipient","text"]}}
     """.trimIndent()
 
@@ -286,14 +289,23 @@ class SendMessageTool(
         val recipient = arguments.optString("recipient").ifBlank { return error("missing recipient") }
         val text = arguments.optString("text").ifBlank { return error("missing text") }
         listener.onToolStarted(name, recipient)
+        val named = arguments.optString("app").lowercase()
+        val app = when {
+            "whatsapp" in named -> MessagingApp.WHATSAPP
+            "sms" in named || "mensaje" in named -> MessagingApp.SMS
+            else -> preferences.messagingApp.value
+        }
         var shownAs = recipient
-        val number = when (val resolved = resolveRecipient(recipient, contacts)) {
+        val resolved = resolveRecipient(recipient, contacts)
+        // A group, or someone missing from the contacts: WhatsApp itself may still know the chat.
+        if (resolved !is Recipient.Found) inWhatsApp(app, recipient, text)?.let { return it }
+        val number = when (resolved) {
             is Recipient.Found -> resolved.contact.also { shownAs = it.name }.number
             is Recipient.Unresolved -> return resolved.json
             // Without the permission the messaging app asks who to send it to.
             Recipient.NoPermission -> ""
         }
-        val route = AppRouting.message(preferences.messagingApp.value, installed.whatsAppInstalled(), number)
+        val route = AppRouting.message(app, installed.whatsAppInstalled(), number)
         val intent = when (route) {
             MessageRoute.Sms -> Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${Uri.encode(number)}"))
                 .putExtra("sms_body", text)
@@ -308,6 +320,27 @@ class SendMessageTool(
         // The card names who it will really go to, which is not always who was said.
         queue.propose(PendingAction(ActionKind.MESSAGE, "$shownAs: $text", intent))
         return JSONObject().put("status", "waiting for the user to confirm").put(RESOLVED, shownAs).toString()
+    }
+
+    /** The tool's answer when the message was written in WhatsApp itself; null to fall back to an intent. */
+    private fun inWhatsApp(app: MessagingApp, chat: String, text: String): String? {
+        val writer = whatsApp?.takeIf { it.available } ?: return null
+        val panel = aside ?: return null
+        if (app != MessagingApp.WHATSAPP || !installed.whatsAppInstalled()) return null
+        return panel.during {
+            when (val outcome = writer.prepare(chat, text)) {
+                is WhatsAppChat.Outcome.Failed -> JSONObject().put("error", outcome.why).toString()
+                is WhatsAppChat.Outcome.Ready -> {
+                    queue.propose(
+                        PendingAction(ActionKind.SEND, "«$text» · ${outcome.chat} · WhatsApp", perform = outcome.send),
+                    )
+                    JSONObject()
+                        .put("waiting_for_user", "the user must confirm sending it to ${outcome.chat} on the card in the panel")
+                        .put(RESOLVED, outcome.chat)
+                        .toString()
+                }
+            }
+        }
     }
 }
 
@@ -333,7 +366,10 @@ class CallTool(
         val contact = when (val resolved = resolveRecipient(recipient, contacts)) {
             is Recipient.Found -> resolved.contact
             is Recipient.Unresolved -> return resolved.json
-            Recipient.NoPermission -> return error("contacts permission not granted; ask for a phone number")
+            Recipient.NoPermission -> return error(
+                "the assistant may not read contacts; tell the user to turn on Contacts in the assistant's " +
+                    "Settings, under Permissions, or to say the phone number",
+            )
         }
         val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:${Uri.encode(contact.number)}"))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

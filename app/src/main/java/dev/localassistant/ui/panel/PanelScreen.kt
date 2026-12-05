@@ -52,6 +52,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -327,23 +328,26 @@ private fun ErrorCard(error: ChatError?, onOpenModels: () -> Unit) {
     }
 }
 
-/** Says the conversation is filling up before the model starts forgetting its beginning. */
+/**
+ * Says the conversation is filling up before the model starts forgetting its beginning. One line,
+ * because the full card left too little room for the chat it was warning about.
+ */
 @Composable
 private fun ContextCard(context: ContextState, onNewConversation: () -> Unit) {
-    Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.padding(Spacing.l),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.m),
-        ) {
-            Text(
-                stringResource(if (context.forgotten) R.string.panel_context_forgotten else R.string.panel_context_full),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                modifier = Modifier.weight(1f),
-            )
-            FilledTonalButton(onClick = onNewConversation) { Text(stringResource(R.string.panel_context_new)) }
-        }
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+    ) {
+        Text(
+            stringResource(if (context.forgotten) R.string.panel_context_forgotten else R.string.panel_context_full),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(onClick = onNewConversation) { Text(stringResource(R.string.panel_context_new)) }
     }
 }
 
