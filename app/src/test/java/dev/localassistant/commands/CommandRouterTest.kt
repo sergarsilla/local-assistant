@@ -91,10 +91,10 @@ class CommandRouterTest {
 
     @Test
     fun `messages to a group go to whatsapp`() {
-        val ask = es("Pregunta en el grupo de WhatsApp vecinos dónde quedamos") as Command.Action
+        val ask = es("Pregunta en el grupo de WhatsApp Fútbol a qué hora quedamos") as Command.Action
         assertEquals("send_message", ask.tool)
-        assertEquals("vecinos", ask.arguments["recipient"])
-        assertEquals("¿Dónde quedamos?", ask.arguments["text"])
+        assertEquals("Fútbol", ask.arguments["recipient"])
+        assertEquals("¿A qué hora quedamos?", ask.arguments["text"])
         assertEquals("whatsapp", ask.arguments["app"])
         val tell = es("dile al grupo Pádel del jueves que mañana no puedo") as Command.Action
         assertEquals("Pádel del jueves", tell.arguments["recipient"])
