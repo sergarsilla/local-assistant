@@ -548,7 +548,7 @@ class ChatSession(
                     append("Use web_search whenever the user asks you to search or look something up, and for ")
                     append("facts about specific people, companies, products, prices, news or weather, and for ")
                     append("where to find a setting or option in a specific program, game, app or device ")
-                    append("(Betaflight, a router, a console), which you would otherwise guess. ")
+                    append("(a router, a game console, a camera app), which you would otherwise guess. ")
                     append("Answer general knowledge and conversation from your own knowledge.")
                 } else {
                     append("You have no internet access. If something needs current information, say so in one sentence.")
