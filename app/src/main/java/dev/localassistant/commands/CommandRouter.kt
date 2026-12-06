@@ -181,7 +181,7 @@ class CommandRouter {
     }
 
     /**
-     * "Pregunta en el grupo family dónde estáis": groups are WhatsApp chats, never contacts, and the
+     * "Pregunta en el grupo Fútbol a qué hora quedamos": groups are WhatsApp chats, never contacts, and the
      * model read the group instead of writing to it.
      */
     private fun groupMessage(said: Said, spanish: Boolean): Command? {
