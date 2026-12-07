@@ -17,8 +17,8 @@ class WhatsAppChat(private val context: Context, private val launcher: ActivityL
 
     sealed interface Outcome {
         /** The text is in the chat's box; [send] presses Send once the user agrees. */
-        data class Ready(val chat: String, val send: () -> Unit) : Outcome
-        data class Failed(val why: String) : Outcome
+        data class Ready(val chat: String, val send: () -> Unit, val clear: () -> Unit) : Outcome
+        data class Failed(val why: String, val missingChat: String? = null, val notOnWhatsApp: String? = null) : Outcome
     }
 
     val available: Boolean get() = AppReaderService.instance != null
@@ -36,20 +36,33 @@ class WhatsAppChat(private val context: Context, private val launcher: ActivityL
             ?: return Outcome.Failed("WhatsApp did not open")
         SystemClock.sleep(SETTLE_MS)
 
-        val shown = control.labelOf(chat) ?: search(control, chat)
-            ?: return Outcome.Failed("no WhatsApp chat is called \"$chat\"")
+        val shown = control.nameLabelOf(chat) ?: search(control, chat)
+            ?: return Outcome.Failed("no WhatsApp chat is called \"$chat\"", missingChat = chat)
         if (control.run(AppStep.Tap(shown)) !is StepOutcome.Done) return Outcome.Failed("could not open the chat $shown")
+        SystemClock.sleep(SETTLE_MS)
+        // A contact without WhatsApp opens an invitation to send by SMS, not a chat.
+        val screen = AppReaderService.instance?.read(context.packageName, onlyPackage = WHATSAPP_PACKAGE)?.text.orEmpty()
+        if (NOT_A_CHAT.containsMatchIn(screen)) {
+            control.run(AppStep.Back)
+            return Outcome.Failed("$shown is not on WhatsApp", notOnWhatsApp = shown)
+        }
         // A busy chat takes a while to draw its message box; setting the text again is harmless.
         poll(OPEN_TIMEOUT_MS) { control.run(AppStep.Type(text, null)) as? StepOutcome.Done }
             ?: return Outcome.Failed("could not write in the chat $shown")
         SystemClock.sleep(TYPE_SETTLE_MS)
         val sendLabel = SEND_LABELS.firstNotNullOfOrNull { control.labelOf(it) }
             ?: return Outcome.Failed("WhatsApp shows no Send button")
-        return Outcome.Ready(shown) {
-            val again = AppReaderService.instance?.let { AppControl(it, context.packageName) } ?: return@Ready
-            // Only into the chat the user approved, in case something else came to the front.
-            if (again.topPackage() == WHATSAPP_PACKAGE) again.run(AppStep.Tap(sendLabel))
+        fun inWhatsApp(step: AppStep) {
+            val again = AppReaderService.instance?.let { AppControl(it, context.packageName) } ?: return
+            // Only in WhatsApp, in case something else came to the front meanwhile.
+            if (poll(OPEN_TIMEOUT_MS) { again.topPackage()?.takeIf { it == WHATSAPP_PACKAGE } } != null) again.run(step)
         }
+        return Outcome.Ready(
+            chat = shown,
+            send = { inWhatsApp(AppStep.Tap(sendLabel)) },
+            // Discarded, the text would stay in the chat as a draft.
+            clear = { inWhatsApp(AppStep.Type("", null)) },
+        )
     }
 
     private fun search(control: AppControl, chat: String): String? {
@@ -58,7 +71,7 @@ class WhatsAppChat(private val context: Context, private val launcher: ActivityL
         SystemClock.sleep(SETTLE_MS)
         poll(OPEN_TIMEOUT_MS) { control.run(AppStep.Type(chat, null)) as? StepOutcome.Done } ?: return null
         SystemClock.sleep(SETTLE_MS)
-        return poll(OPEN_TIMEOUT_MS) { control.labelOf(chat) }
+        return poll(OPEN_TIMEOUT_MS) { control.nameLabelOf(chat) }
     }
 
     private companion object {
@@ -66,5 +79,6 @@ class WhatsAppChat(private val context: Context, private val launcher: ActivityL
         const val TYPE_SETTLE_MS = 500L
         val SEARCH_LABELS = listOf("Buscar", "Search", "Preguntar a Meta AI o buscar", "Ask Meta AI or Search")
         val SEND_LABELS = listOf("Enviar", "Send")
+        val NOT_A_CHAT = Regex("(?i)no est[aá] en WhatsApp|is not on WhatsApp|invitaci[oó]n|invitation|invite")
     }
 }

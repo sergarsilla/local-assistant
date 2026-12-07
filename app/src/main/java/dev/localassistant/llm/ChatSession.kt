@@ -9,6 +9,8 @@ import dev.localassistant.screen.AppReaderService
 import dev.localassistant.history.ConversationStore
 import dev.localassistant.loggable
 import dev.localassistant.tools.AssistantTool
+import dev.localassistant.tools.NOT_ON_WHATSAPP
+import dev.localassistant.tools.NO_SUCH_CHAT
 import dev.localassistant.tools.RESOLVED
 import dev.localassistant.tools.ToolRegistry
 import org.json.JSONArray
@@ -220,6 +222,16 @@ class ChatSession(
                     runCatching { JSONObject(tool.run(JSONObject(command.arguments))) }.getOrNull()
                 }
                 Log.i(TAG, "Command ${command.tool} -> ${loggable(result.toString().take(120))}")
+                // Guessing on, the model told the user it was sending the message anyway.
+                result?.optString(NO_SUCH_CHAT)?.takeIf { it.isNotEmpty() }?.let { chat ->
+                    return say(
+                        if (spanish) "No encuentro ningún chat de WhatsApp que se llame $chat." else "There is no WhatsApp chat called $chat.",
+                        listener,
+                    )
+                }
+                result?.optString(NOT_ON_WHATSAPP)?.takeIf { it.isNotEmpty() }?.let { who ->
+                    return say(if (spanish) "$who no tiene WhatsApp." else "$who is not on WhatsApp.", listener)
+                }
                 if (result == null || result.has("error")) return false
                 if (result.has("waiting_for_user")) {
                     return say(if (spanish) "Toca Confirmar para hacerlo." else "Tap Confirm to do it.", listener)
@@ -241,7 +253,7 @@ class ChatSession(
                     )
                 }
                 val shown = withContext(Dispatchers.IO) {
-                    runCatching { JSONObject(reader.run(JSONObject().put("app", command.app))) }.getOrNull()
+                    runCatching { JSONObject(reader.run(JSONObject().put("app", command.app).put("section", command.section))) }.getOrNull()
                 } ?: return false
                 val text = shown.optString("text").ifBlank { return false }
                 // What the app shows goes in with the question, the same way search results do,
@@ -249,7 +261,7 @@ class ChatSession(
                 _messages.update { list ->
                     val asked = list.indexOfLast { it.role == Role.USER }
                     list.mapIndexed { index, message ->
-                        if (index == asked) message.copy(decorated = withAppText(prompt, shown.optString("app"), text)) else message
+                        if (index == asked) message.copy(decorated = withAppText(prompt, shown.optString("app"), text, command.section)) else message
                     }
                 }
                 return false
@@ -287,11 +299,17 @@ class ChatSession(
     private fun clockLine() = "[" + SimpleDateFormat("EEEE d MMMM yyyy, HH:mm", Locale.ENGLISH).format(Date()) +
         " " + TimeZone.getDefault().id + "]"
 
-    private fun withAppText(question: String, app: String, text: String): String = buildString {
+    private fun withAppText(question: String, app: String, text: String, section: String? = null): String = buildString {
         appendLine("Text currently shown by $app on the user's phone:")
         appendLine("<<<")
         appendLine(text)
         appendLine(">>>")
+        if (section != null) {
+            // Asked about orders, it described one product of the list, and not the one on its way.
+            append("This is the user's list of $section, newest first. Name the first two or three with ")
+            append("what each is in a few words and its status, such as waiting for delivery or cancelled, and ")
+            append("any delivery date shown. ")
+        }
         append("Answer from this text only, briefly, and do not read out everything. ")
         append("Copy any number you use exactly as the text writes it, in digits with its unit, such as 87,22 GB: ")
         append(question)
@@ -311,6 +329,7 @@ class ChatSession(
         // Asked to "give me the links" the model used to describe what it had found instead of
         // opening any of it; it can only offer what it is told the addresses are.
         append("Answer from these results, in one or two sentences, and say which site it comes from. ")
+        append("Copy any number you use exactly as the results write it, in digits. ")
         append("If the user wants to see or open one, call open_link with its address. ")
         append(question)
     }
@@ -541,6 +560,8 @@ class ChatSession(
                 append("user could do it themselves, and afterwards confirm in a few words what happened. ")
                 append("If a tool reports an error, say plainly what failed; never claim something was done when it was not. ")
 
+                append("A reminder for a day (a date, tomorrow, a weekday) is create_calendar_event with that date; ")
+                append("set_alarm only rings within the next 24 hours. ")
                 append("A question that depends on the date or the time begins with them in brackets; use them ")
                 append("for the answer and never repeat them back. ")
 
@@ -566,7 +587,8 @@ class ChatSession(
         const val SCREEN_TEXT_MARK = "Text on the user's screen:"
         val TIME_WORDS = Regex(
             """\b(?:hoy|manana|ayer|anoche|ahora|hora|horas|dia|dias|fecha|semana|mes|ano|cuando|tarde|noche|""" +
-                """lunes|martes|miercoles|jueves|viernes|sabado|domingo|evento|cita|reunion|calendario|recuerdame|""" +
+                """lunes|martes|miercoles|jueves|viernes|sabado|domingo|evento|cita|reunion|calendario|recuerdame|recordatorio|alarma|avisame|""" +
+                """enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre|""" +
                 """today|tomorrow|yesterday|tonight|now|time|date|day|days|week|month|year|when|morning|evening|""" +
                 """monday|tuesday|wednesday|thursday|friday|saturday|sunday|event|meeting|calendar|remind)\b""",
         )

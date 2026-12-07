@@ -36,6 +36,21 @@ class AppControl(private val service: AccessibilityService, private val ownPacka
     fun labelOf(target: String): String? = findByLabel(target) { true }?.let(::labelOf)
 
     /**
+     * A short label holding [target], such as "Mis pedidos" for "pedidos": a section of an app,
+     * never a product whose long description happens to use the word.
+     */
+    fun sectionLabelOf(target: String): String? =
+        findByLabel(target) { node -> labelOf(node)?.trim()?.split(Regex("\\s+"))?.size?.let { it <= SECTION_WORDS } == true }
+            ?.let(::labelOf)
+
+    /**
+     * A name on screen that is [target] or starts with it, skipping text fields: a search box
+     * holding the name is not the result, and "Ana" must not pick "F Ana Agencia".
+     */
+    fun nameLabelOf(target: String): String? =
+        findByLabel(target) { !it.isEditable }?.let(::labelOf)?.takeIf { LabelMatch.score(it, target) < LabelMatch.WORD }
+
+    /**
      * The words on everything that can be tapped, so the model can pick one when the user's words
      * do not match the screen, such as "Batería" on a phone set to English.
      */
@@ -164,6 +179,7 @@ class AppControl(private val service: AccessibilityService, private val ownPacka
         const val MAX_LABELS = 40
         const val TAP_MS = 50L
         const val EDITABLE_PENALTY = 500
+        const val SECTION_WORDS = 3
     }
 }
 
@@ -171,6 +187,9 @@ class AppControl(private val service: AccessibilityService, private val ownPacka
 internal object LabelMatch {
     const val NONE = Int.MAX_VALUE
     const val COGNATE = 1_000
+
+    /** Scores from here on mean the target is only a word inside a longer label. */
+    const val WORD = 100
 
     /**
      * Lower is better: an exact label, then one that starts with the target, then one containing
@@ -184,7 +203,7 @@ internal object LabelMatch {
         return when {
             have == want -> 0
             have.startsWith("$want ") -> 1 + have.length - want.length
-            Regex("\\b${Regex.escape(want)}\\b").containsMatchIn(have) -> 100 + have.length - want.length
+            Regex("\\b${Regex.escape(want)}\\b").containsMatchIn(have) -> WORD + have.length - want.length
             else -> cognate(have, want)
         }
     }
@@ -224,10 +243,11 @@ internal object LabelMatch {
 
 /**
  * Which taps have consequences the user must approve first: sending something, deleting
- * something, or paying. Judged by the words on the button, in Spanish and English.
+ * something, paying, or confirming whatever the screen asks. Judged by the words on the button,
+ * in Spanish and English.
  */
 internal object Consequence {
-    enum class Kind { SEND, DELETE, PAY }
+    enum class Kind { SEND, DELETE, PAY, CONFIRM }
 
     private val WORDS = mapOf(
         Kind.SEND to setOf(
@@ -242,6 +262,11 @@ internal object Consequence {
             "pagar", "comprar", "comprar ahora", "tramitar pedido", "realizar pedido",
             "confirmar pedido", "suscribirse", "suscribete", "donar",
             "pay", "buy", "buy now", "purchase", "checkout", "check out", "place order", "subscribe", "donate",
+        ),
+        // A bare "Confirm" commits whatever the screen was asking about, which the label does not say.
+        Kind.CONFIRM to setOf(
+            "confirmar", "confirmo", "aceptar", "acepto", "continuar con el pago", "finalizar",
+            "confirm", "accept", "agree", "i agree", "finish", "complete",
         ),
     )
 
