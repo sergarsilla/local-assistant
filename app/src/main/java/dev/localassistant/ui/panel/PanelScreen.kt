@@ -276,6 +276,7 @@ private fun PendingActionCard(action: PendingAction, actions: PanelActions) {
         ActionKind.SEND -> Icons.AutoMirrored.Filled.Send to stringResource(R.string.panel_action_send_title)
         ActionKind.DELETE -> Icons.Filled.Delete to stringResource(R.string.panel_action_delete_title)
         ActionKind.PAY -> Icons.Filled.ShoppingCart to stringResource(R.string.panel_action_pay_title)
+        ActionKind.CONFIRM -> Icons.Filled.Warning to stringResource(R.string.panel_action_confirm_title)
     }
     val onContainer = MaterialTheme.colorScheme.onSecondaryContainer
     Surface(

@@ -144,6 +144,19 @@ class ToolRegistry(private val context: Context, apps: AppPreferences) {
      * An in-app step runs with the panel closed for good: the turn is over, and the user stays in
      * the app to see what happened.
      */
+    /** Drops the waiting action and takes back what preparing it left behind in another app. */
+    fun discardPendingAction() {
+        val undo = actions.pending.value?.undo
+        actions.clear()
+        undo ?: return
+        val hide = hidePanel
+        thread(name = "undo in-app action") {
+            hide?.invoke()
+            awaitPanelGone()
+            undo()
+        }
+    }
+
     fun confirmPendingAction() = actions.confirm(launcher) { perform ->
         val hide = hidePanel
         thread(name = "in-app action") {

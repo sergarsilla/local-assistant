@@ -72,11 +72,11 @@ fun PanelRoute(
             override fun newConversation() {
                 voice.speaker.stop()
                 chat.clear()
-                runtime.tools.actions.clear()
+                runtime.tools.discardPendingAction()
             }
 
             override fun confirmAction() = runtime.tools.confirmPendingAction()
-            override fun discardAction() = runtime.tools.actions.clear()
+            override fun discardAction() = runtime.tools.discardPendingAction()
             override fun copy(text: String) = copyReply(context, text)
             override fun openModels() = onOpenApp(Destination.MODELS)
             override fun openVoiceSettings() = onOpenApp(Destination.SETTINGS)
