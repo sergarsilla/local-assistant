@@ -109,6 +109,7 @@ class UseAppTool(
                     Consequence.Kind.SEND -> ActionKind.SEND
                     Consequence.Kind.DELETE -> ActionKind.DELETE
                     Consequence.Kind.PAY -> ActionKind.PAY
+                    Consequence.Kind.CONFIRM -> ActionKind.CONFIRM
                 },
                 detail = "«$label» · $app",
                 perform = perform@{
