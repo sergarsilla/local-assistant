@@ -9,6 +9,7 @@ import dev.localassistant.screen.AppReaderService
 import dev.localassistant.history.ConversationStore
 import dev.localassistant.loggable
 import dev.localassistant.tools.AssistantTool
+import dev.localassistant.tools.CONFIRM_ON_SCREEN
 import dev.localassistant.tools.NOT_ON_WHATSAPP
 import dev.localassistant.tools.NO_SUCH_CHAT
 import dev.localassistant.tools.RESOLVED
@@ -235,6 +236,14 @@ class ChatSession(
                 if (result == null || result.has("error")) return false
                 if (result.has("waiting_for_user")) {
                     return say(if (spanish) "Toca Confirmar para hacerlo." else "Tap Confirm to do it.", listener)
+                }
+                // The calendar app's own form still has to be saved when no calendar is on the phone.
+                if (result.optBoolean(CONFIRM_ON_SCREEN)) {
+                    return say(
+                        command.confirmation + if (spanish) " Confírmalo en pantalla y guárdalo en el calendario." else
+                            " Confirm it on screen and save it in the calendar.",
+                        listener,
+                    )
                 }
                 val resolved = result.optString(RESOLVED)
                 if (command.subject != null && resolved.isNotEmpty()) {

@@ -19,6 +19,8 @@ internal object Reminder {
         val at: LocalDateTime,
         /** Which characters of the folded text are the reminder's subject, not its trigger or time. */
         val subject: BooleanArray,
+        /** A reminder alerts at its time; an event or appointment a little before. */
+        val isReminder: Boolean,
     )
 
     /** True for a reminder request at all, with or without a day or time. */
@@ -77,7 +79,7 @@ internal object Reminder {
         var at = (date ?: today).atTime(clock)
         // A time alone means the next time the clock shows it.
         if (date == null && !at.isAfter(now)) at = at.plusDays(1)
-        return Parsed(at, keep)
+        return Parsed(at, keep, isReminder = !EVENT_WORDS.containsMatchIn(trigger.value + " " + text.substring(trigger.range.last + 1).take(EVENT_LOOKAHEAD)))
     }
 
     /** The subject as the user said it, connectors trimmed, or null when nothing is left. */
@@ -92,6 +94,8 @@ internal object Reminder {
 
     private class DatePattern(val regex: Regex, val resolve: (MatchResult, LocalDate) -> LocalDate?)
 
+    private val EVENT_WORDS = Regex("""\b(?:evento|event|cita|reunion|meeting|appointment)\b""")
+    private const val EVENT_LOOKAHEAD = 12
     private const val DEFAULT_HOUR = 9
     private const val AFTERNOON_HOUR = 17
     private const val EVENING_HOUR = 21
