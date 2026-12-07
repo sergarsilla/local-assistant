@@ -163,7 +163,7 @@ class AssistantSession(context: Context) :
     /** Everything closing the panel lets go of, also when a panel moved aside is not coming back. */
     private fun release() {
         // A message left unconfirmed must not be waiting, armed, the next time the panel opens.
-        AssistantRuntime.tools.actions.clear()
+        AssistantRuntime.tools.discardPendingAction()
         screen.clear()
         chat.stop()
         voice.onHide()

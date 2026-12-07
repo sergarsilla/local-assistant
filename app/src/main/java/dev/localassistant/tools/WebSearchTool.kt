@@ -4,6 +4,7 @@ import android.util.Log
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import dev.localassistant.llm.PlainNumbers
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -59,10 +60,10 @@ class WebSearchTool(private val listener: ToolActivityListener) : AssistantTool 
                 JSONObject()
                     .put("title", clean(title))
                     .put("url", decodeRedirect(link))
-                    .put("snippet", clean(snippet)),
+                    .put("snippet", PlainNumbers.of(clean(snippet))),
             )
         }
-        return JSONObject().put("results", results).toString()
+        return JSONObject().put("results", results).put("numbers", COPY_NUMBERS).toString()
     }
 
     private fun decodeRedirect(href: String): String {

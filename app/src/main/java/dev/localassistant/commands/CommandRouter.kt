@@ -22,7 +22,8 @@ sealed interface Command {
     data class Lookup(val query: String) : Command
 
     /** Read what [app] shows and let the model answer from it. */
-    data class Read(val app: String) : Command
+    /** Reads [app], first going to its [section] ("pedidos") when one was named. */
+    data class Read(val app: String, val section: String? = null) : Command
 }
 
 /**
@@ -44,6 +45,7 @@ class CommandRouter {
             ?: inApp(said, spanish)
             ?: siteSearch(said, spanish)
             ?: timer(said, spanish)
+            ?: reminder(said, spanish, now)
             ?: alarm(said, spanish, now)
             ?: navigate(said, spanish)
             ?: message(said, spanish)
@@ -76,6 +78,10 @@ class CommandRouter {
     }
 
     private fun readApp(said: Said): Command? {
+        MY_THINGS_IN_APP.find(said.folded)?.let { match ->
+            val app = said.original(match.groups[2]!!.range)
+            if (app.split(' ').size <= MAX_NAME_WORDS) return Command.Read(app, section = match.groupValues[1])
+        }
         val match = READ_APP.find(said.folded) ?: READ_NAMED_APP.find(said.folded) ?: READ_APP_EN.find(said.folded)
             ?: return null
         val app = said.original(match.groups[1]!!.range)
@@ -109,14 +115,68 @@ class CommandRouter {
         )
     }
 
+    /** A reminder on a day or at a time becomes a calendar entry the user confirms. */
+    private fun reminder(said: Said, spanish: Boolean, now: LocalDateTime): Command? {
+        val parsed = Reminder.parse(said.folded, now) ?: return if (Reminder.isRequest(said.folded) && !REMIND_IN.containsMatchIn(said.digits)) {
+            // Left to guess, the model set "recuérdame comprar pan" for that very minute.
+            Command.Answer(
+                if (spanish) "¿Para cuándo? Dímelo con el día o la hora, por ejemplo: recuérdame mañana a las 5 comprar pan."
+                else "When should I remind you? Say the day or time, for example: remind me tomorrow at 5 to buy bread.",
+            )
+        } else {
+            null
+        }
+        val subject = Reminder.subject(said.kept(parsed.subject)) ?: if (spanish) "Recordatorio" else "Reminder"
+        val locale = if (spanish) Locale("es", "ES") else Locale.ENGLISH
+        val day = parsed.at.format(DateTimeFormatter.ofPattern(if (spanish) "EEEE d 'de' MMMM" else "EEEE, MMMM d", locale))
+        val time = parsed.at.format(DateTimeFormatter.ofPattern("H:mm"))
+        return Command.Action(
+            "create_calendar_event",
+            mapOf(
+                "title" to subject,
+                "date" to parsed.at.toLocalDate().toString(),
+                "time" to "%02d:%02d".format(parsed.at.hour, parsed.at.minute),
+                "duration_minutes" to REMINDER_MINUTES,
+            ),
+            if (spanish) {
+                "Te lo apunto en el calendario el $day a las $time: $subject. Confírmalo en pantalla."
+            } else {
+                "Adding it to your calendar on $day at $time: $subject. Confirm it on screen."
+            },
+        )
+    }
+
     private fun alarm(said: Said, spanish: Boolean, now: LocalDateTime): Command? {
         if (!ALARM_WORD.containsMatchIn(said.digits) || undoesOrAsks(said)) return null
-        val (hour, minute) = ClockTime.parse(said.digits, now) ?: return null
+        val day = Reminder.dayIn(said.folded, now)
+        val today = now.toLocalDate()
+        // The clock app's alarms only know a time of day; one for later than tomorrow is a reminder.
+        if (day != null && day > today.plusDays(1)) {
+            val at = ClockTime.parse(said.digits, day.atTime(7, 0)) ?: (7 to 0)
+            val date = day.atTime(at.first, at.second)
+            val locale = if (spanish) Locale("es", "ES") else Locale.ENGLISH
+            val spoken = date.format(DateTimeFormatter.ofPattern(if (spanish) "EEEE d 'de' MMMM 'a las' H:mm" else "EEEE, MMMM d 'at' H:mm", locale))
+            return Command.Action(
+                "create_calendar_event",
+                mapOf("title" to if (spanish) "Alarma" else "Alarm", "date" to day.toString(), "time" to "%02d:%02d".format(at.first, at.second), "duration_minutes" to REMINDER_MINUTES),
+                if (spanish) "Las alarmas solo valen para las próximas 24 horas, así que te lo apunto en el calendario el $spoken. Confírmalo en pantalla."
+                else "Alarms only cover the next 24 hours, so it goes in the calendar for $spoken. Confirm it on screen.",
+            )
+        }
+        // "Mañana a las 7" is seven in the morning, not seven this evening.
+        val reference = if (day != null && day > today) day.atStartOfDay() else now
+        val (hour, minute) = ClockTime.parse(said.digits, reference) ?: return null
         val time = "%02d:%02d".format(hour, minute)
+        val ringsTomorrow = hour * 60 + minute <= now.hour * 60 + now.minute
         return Command.Action(
             "set_alarm",
             mapOf("hour" to hour, "minute" to minute),
-            if (spanish) "Alarma puesta a las $time." else "Alarm set for $time.",
+            when {
+                spanish && ringsTomorrow -> "Alarma puesta para mañana a las $time."
+                spanish -> "Alarma puesta para hoy a las $time."
+                ringsTomorrow -> "Alarm set for $time tomorrow."
+                else -> "Alarm set for $time today."
+            },
         )
     }
 
@@ -169,12 +229,24 @@ class CommandRouter {
     private fun message(said: Said, spanish: Boolean): Command? {
         groupMessage(said, spanish)?.let { return it }
         val match = MESSAGES.firstNotNullOfOrNull { it.find(said.folded) } ?: return null
-        val recipient = said.original(match.groups[1]!!.range)
-        val text = said.original(match.groups[2]!!.range).replaceFirstChar { it.uppercase() }
+        var recipient = said.original(match.groups[1]!!.range)
+        var textRange = match.groups[2]!!.range
+        val arguments = mutableMapOf<String, Any>()
+        // "Escribe a Ana que llego tarde en WhatsApp": the app is a choice, not part of the message.
+        VIA_APP.find(said.folded.substring(textRange.first, textRange.last + 1))?.let { via ->
+            arguments["app"] = via.groupValues[1].let { if (it == "sms" || it == "mensaje") "sms" else "whatsapp" }
+            textRange = textRange.first until textRange.first + via.range.first
+        }
+        VIA_APP.find(SpokenText.fold(recipient))?.let { via ->
+            arguments["app"] = "whatsapp"
+            recipient = recipient.substring(0, via.range.first).trim()
+        }
+        if (textRange.isEmpty()) return null
+        val text = said.original(textRange).replaceFirstChar { it.uppercase() }
         if (!plausibleName(recipient)) return null
         return Command.Action(
             "send_message",
-            mapOf("recipient" to recipient, "text" to text),
+            mapOf("recipient" to recipient, "text" to text) + arguments,
             if (spanish) "Mensaje para $recipient preparado. Confírmalo en pantalla." else "Message to $recipient is ready. Confirm it on screen.",
             subject = recipient,
         )
@@ -260,6 +332,20 @@ class CommandRouter {
 
         fun original(range: IntRange) = source.substring(offset + range.first, offset + range.last + 1).trim()
 
+        /** The original words at the folded positions marked in [keep], gaps closed with a space. */
+        fun kept(keep: BooleanArray): String = buildString {
+            var gap = false
+            for (i in keep.indices) {
+                if (keep[i]) {
+                    if (gap && isNotEmpty()) append(' ')
+                    append(source[offset + i])
+                    gap = false
+                } else {
+                    gap = true
+                }
+            }
+        }
+
         companion object {
             fun of(utterance: String): Said? {
                 val folded = SpokenText.fold(utterance)
@@ -302,7 +388,8 @@ class CommandRouter {
             "a", "an", "the", "my", "someone", "alguien",
         )
         val TIMER_WORD = Regex("""\b(?:temporizador|timer|cuenta atras|countdown)\b""")
-        val REMIND_IN = Regex("""^(?:avisame|avisa|despiertame|wake me(?: up)?) (?:en|dentro de|in) \S""")
+        val REMIND_IN = Regex("""^(?:avisame|avisa|despiertame|recuerdame|wake me(?: up)?|remind me) (?:en|dentro de|in) \S""")
+        const val REMINDER_MINUTES = 15
         val ALARM_WORD = Regex("""\b(?:alarma|alarm|despiertame|despiertanos|wake me)\b""")
 
         val NAVIGATE = Regex(
@@ -355,6 +442,11 @@ class CommandRouter {
             """^(?:lee(?:me)?|leer|revisa|mira en|que (?:pone|hay|dice|sale) en|read|check) """ +
                 """(?:la |the )?(?:app(?:licacion)?|application) (?:de |del |of )?(.+?)(?: (?:y|and) .+)?$""",
         )
+        // "Cómo van mis pedidos de AliExpress" was searched on the web; only the app knows.
+        val MY_THINGS_IN_APP = Regex(
+            """\bmis (pedidos|compras|envios|paquetes|devoluciones|reservas|vuelos|billetes|entradas|facturas|""" +
+                """recibos|mensajes|notificaciones|tareas|notas) (?:de|en|del) (?:la app de |la aplicacion de )?([a-z0-9][\w .&-]{1,30}?)\??$""",
+        )
         // "Read the Settings app and tell me how much space is free".
         val READ_APP_EN = Regex("""^(?:read|check) (?:the |my )?(.+?) app(?: (?:and|to) .+)?$""")
         val TAP = Regex(
@@ -386,6 +478,7 @@ class CommandRouter {
                 """(?: de whatsapp| del whatsapp)?(?: de| del)? (.+?)(?: de whatsapp| en whatsapp| por whatsapp)?""" +
                 """ (?:(?:que|si) (.+)|((?:donde|cuando|como|quien|cuanto|cuantos|a que|por que|que)\b.*))$""",
         )
+        val VIA_APP = Regex(""",? (?:en|por|por el|via) (whatsapp|wasap|guasap|sms|mensaje)$""")
         val MESSAGES = listOf(
             Regex(
                 """^(?:envia(?:le)?|manda(?:le)?|escribe(?:le)?|pon(?:le)?) (?:un |una )?(?:mensaje|sms|whatsapp|wasap|guasap|texto) """ +

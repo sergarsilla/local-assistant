@@ -21,7 +21,7 @@ fun interface ActivityLauncher {
 }
 
 /** What a proposed action does, so the panel can phrase its question and pick an icon. */
-enum class ActionKind { MESSAGE, CALENDAR_EVENT, SEND, DELETE, PAY }
+enum class ActionKind { MESSAGE, CALENDAR_EVENT, SEND, DELETE, PAY, CONFIRM }
 
 /**
  * An action the model proposed; it only runs when the user taps it. Either an [intent] for another
@@ -32,6 +32,8 @@ data class PendingAction(
     val detail: String,
     val intent: Intent? = null,
     val perform: (() -> Unit)? = null,
+    /** Takes back what preparing it left in another app, such as text typed into a chat. */
+    val undo: (() -> Unit)? = null,
 )
 
 /** Holds the action waiting for confirmation in the panel. */
@@ -87,7 +89,7 @@ class AlarmTool(private val launcher: ActivityLauncher, private val listener: To
 
     override fun describe() = """
         {"name":"set_alarm",
-         "description":"Set an alarm at a time of day.",
+         "description":"Set an alarm that rings at the next time the clock shows this time, within 24 hours. For a reminder on another day, or any reminder with a date, use create_calendar_event instead.",
          "parameters":{"type":"object","properties":{
            "hour":{"type":"integer","description":"0-23"},
            "minute":{"type":"integer","description":"0-59"},
@@ -107,7 +109,11 @@ class AlarmTool(private val launcher: ActivityLauncher, private val listener: To
             .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
             .apply { label?.let { putExtra(AlarmClock.EXTRA_MESSAGE, it) } }
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        return start(launcher, intent, "alarm set for %02d:%02d".format(hour, minute), leavesPanel = false)
+        val now = Calendar.getInstance()
+        val later = hour * 60 + minute > now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+        // The model told the user an alarm at 00:00 was on the day they asked for; say when it really rings.
+        val day = if (later) "today" else "tomorrow"
+        return start(launcher, intent, "alarm set for %02d:%02d %s".format(hour, minute, day), leavesPanel = false)
     }
 }
 
@@ -225,19 +231,19 @@ class CalendarTool(
 
     override fun describe() = """
         {"name":"create_calendar_event",
-         "description":"Prepare a calendar event for the user to confirm.",
+         "description":"Prepare a calendar event or a reminder for a given day, for the user to confirm.",
          "parameters":{"type":"object","properties":{
            "title":{"type":"string"},
            "date":{"type":"string","description":"YYYY-MM-DD"},
-           "time":{"type":"string","description":"HH:MM"},
+           "time":{"type":"string","description":"HH:MM, 09:00 when no time was said"},
            "duration_minutes":{"type":"integer","description":"default 60"}},
-          "required":["title","date","time"]}}
+          "required":["title","date"]}}
     """.trimIndent()
 
     override fun run(arguments: JSONObject): String {
         val title = arguments.optString("title").ifBlank { return invalid("missing title") }
         val date = arguments.optString("date")
-        val time = arguments.optString("time")
+        val time = arguments.optString("time").ifBlank { DEFAULT_TIME }
         val start = parse(date, time) ?: return invalid("invalid date or time")
         val minutes = arguments.optInt("duration_minutes", 60).coerceIn(5, 24 * 60)
         listener.onToolStarted(name, "$title · $date $time")
@@ -247,7 +253,11 @@ class CalendarTool(
             .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
             .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, start + minutes * 60_000L)
         queue.propose(PendingAction(ActionKind.CALENDAR_EVENT, "$title · $date $time", intent))
-        return JSONObject().put("status", "waiting for the user to confirm").toString()
+        return JSONObject().put("status", "waiting for the user to confirm").put("date", date).put("time", time).toString()
+    }
+
+    private companion object {
+        const val DEFAULT_TIME = "09:00"
     }
 
     private fun parse(date: String, time: String): Long? {
@@ -263,6 +273,12 @@ class CalendarTool(
 
     private fun invalid(reason: String) = JSONObject().put("error", reason).toString()
 }
+
+/** Set in a send_message error when WhatsApp has no chat by that name. */
+const val NO_SUCH_CHAT = "no_such_chat"
+
+/** Set in a send_message error when the person is a contact without WhatsApp. */
+const val NOT_ON_WHATSAPP = "not_on_whatsapp"
 
 class SendMessageTool(
     private val queue: ActionQueue,
@@ -329,10 +345,19 @@ class SendMessageTool(
         if (app != MessagingApp.WHATSAPP || !installed.whatsAppInstalled()) return null
         return panel.during {
             when (val outcome = writer.prepare(chat, text)) {
-                is WhatsAppChat.Outcome.Failed -> JSONObject().put("error", outcome.why).toString()
+                is WhatsAppChat.Outcome.Failed -> JSONObject()
+                    .put("error", outcome.why)
+                    .apply { outcome.missingChat?.let { put(NO_SUCH_CHAT, it) } }
+                    .apply { outcome.notOnWhatsApp?.let { put(NOT_ON_WHATSAPP, it) } }
+                    .toString()
                 is WhatsAppChat.Outcome.Ready -> {
                     queue.propose(
-                        PendingAction(ActionKind.SEND, "«$text» · ${outcome.chat} · WhatsApp", perform = outcome.send),
+                        PendingAction(
+                            ActionKind.SEND,
+                            "«$text» · ${outcome.chat} · WhatsApp",
+                            perform = outcome.send,
+                            undo = outcome.clear,
+                        ),
                     )
                     JSONObject()
                         .put("waiting_for_user", "the user must confirm sending it to ${outcome.chat} on the card in the panel")
