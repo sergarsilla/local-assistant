@@ -32,6 +32,14 @@ fun rememberPermissionRequest(permission: String, then: () -> Unit): () -> Unit 
     return { launcher.launch(permission) }
 }
 
+/** Asks for several permissions that only make sense together, in one dialog. */
+@Composable
+fun rememberPermissionsRequest(permissions: Array<String>, then: () -> Unit): () -> Unit {
+    val after = rememberUpdatedState(then)
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { after.value() }
+    return { launcher.launch(permissions) }
+}
+
 /**
  * Wraps a download so the notification permission is requested the first time one starts: the
  * progress notification is where a long download can be followed and cancelled.

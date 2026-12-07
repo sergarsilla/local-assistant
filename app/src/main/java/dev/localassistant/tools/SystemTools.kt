@@ -222,21 +222,27 @@ object AppMatcher {
             .replace(Regex("\\p{M}+"), "")
 }
 
-/** Calendar entries and messages are only prepared; the user confirms them in the panel. */
+/**
+ * Adds an event or reminder straight to the calendar the user picked. Without a calendar on the
+ * phone it falls back to the calendar app's own form, which the user confirms and saves.
+ */
 class CalendarTool(
     private val queue: ActionQueue,
+    private val calendars: CalendarStore,
+    private val preferences: AppPreferences,
     private val listener: ToolActivityListener,
 ) : AssistantTool {
     override val name = "create_calendar_event"
 
     override fun describe() = """
         {"name":"create_calendar_event",
-         "description":"Prepare a calendar event or a reminder for a given day, for the user to confirm.",
+         "description":"Add a calendar event or a reminder for a given day.",
          "parameters":{"type":"object","properties":{
            "title":{"type":"string"},
            "date":{"type":"string","description":"YYYY-MM-DD"},
            "time":{"type":"string","description":"HH:MM, 09:00 when no time was said"},
-           "duration_minutes":{"type":"integer","description":"default 60"}},
+           "duration_minutes":{"type":"integer","description":"default 60"},
+           "reminder":{"type":"boolean","description":"true for a reminder: the alert rings at the time itself"}},
           "required":["title","date"]}}
     """.trimIndent()
 
@@ -246,18 +252,36 @@ class CalendarTool(
         val time = arguments.optString("time").ifBlank { DEFAULT_TIME }
         val start = parse(date, time) ?: return invalid("invalid date or time")
         val minutes = arguments.optInt("duration_minutes", 60).coerceIn(5, 24 * 60)
+        val alert = if (arguments.optBoolean("reminder")) 0 else EVENT_ALERT_MINUTES
         listener.onToolStarted(name, "$title · $date $time")
+        val calendar = calendars.writable().let { all -> all.firstOrNull { it.id == preferences.calendarId.value } ?: all.firstOrNull() }
+        if (calendar != null) {
+            if (!calendars.insert(calendar.id, title, start, start + minutes * 60_000L, alert)) {
+                return invalid("the calendar ${calendar.name} did not accept the event")
+            }
+            return JSONObject()
+                .put("status", "added to the calendar ${calendar.name}")
+                .put("date", date)
+                .put("time", time)
+                .toString()
+        }
         val intent = Intent(Intent.ACTION_INSERT)
             .setData(CalendarContract.Events.CONTENT_URI)
             .putExtra(CalendarContract.Events.TITLE, title)
             .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
             .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, start + minutes * 60_000L)
         queue.propose(PendingAction(ActionKind.CALENDAR_EVENT, "$title · $date $time", intent))
-        return JSONObject().put("status", "waiting for the user to confirm").put("date", date).put("time", time).toString()
+        return JSONObject()
+            .put("status", "waiting for the user to confirm, then save it in the calendar app")
+            .put(CONFIRM_ON_SCREEN, true)
+            .put("date", date)
+            .put("time", time)
+            .toString()
     }
 
     private companion object {
         const val DEFAULT_TIME = "09:00"
+        const val EVENT_ALERT_MINUTES = 10
     }
 
     private fun parse(date: String, time: String): Long? {
@@ -273,6 +297,9 @@ class CalendarTool(
 
     private fun invalid(reason: String) = JSONObject().put("error", reason).toString()
 }
+
+/** Set when a prepared action still waits for the user's tap in the panel. */
+const val CONFIRM_ON_SCREEN = "confirm_on_screen"
 
 /** Set in a send_message error when WhatsApp has no chat by that name. */
 const val NO_SUCH_CHAT = "no_such_chat"

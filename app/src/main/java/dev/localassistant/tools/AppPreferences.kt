@@ -18,6 +18,16 @@ class AppPreferences(context: Context) {
         MessagingApp.entries.firstOrNull { it.name == prefs.getString(KEY_MESSAGING, null) } ?: MessagingApp.SMS,
     )
 
+    private val _calendarId = MutableStateFlow(prefs.getLong(KEY_CALENDAR, NONE).takeIf { it != NONE })
+
+    /** The calendar events go into; null means the first writable one, the account's own first. */
+    val calendarId: StateFlow<Long?> = _calendarId.asStateFlow()
+
+    fun setCalendarId(id: Long?) {
+        prefs.edit().putLong(KEY_CALENDAR, id ?: NONE).apply()
+        _calendarId.value = id
+    }
+
     /** Null leaves the choice to the system default or its chooser. */
     val mapsPackage: StateFlow<String?> = _mapsPackage.asStateFlow()
     val messagingApp: StateFlow<MessagingApp> = _messagingApp.asStateFlow()
@@ -35,6 +45,8 @@ class AppPreferences(context: Context) {
     private companion object {
         const val KEY_MAPS = "maps_package"
         const val KEY_MESSAGING = "messaging_app"
+        const val KEY_CALENDAR = "calendar_id"
+        const val NONE = -1L
     }
 }
 
