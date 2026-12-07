@@ -275,6 +275,11 @@
     <string name="settings_apps_sms">SMS app</string>
     <string name="settings_apps_whatsapp">WhatsApp</string>
     <string name="settings_apps_whatsapp_note">Opens the chat when the number has a country code; otherwise WhatsApp asks who it is for.</string>
+    <string name="settings_apps_calendar">Calendar</string>
+    <string name="settings_apps_calendar_none">No calendar on this phone yet. Allow Calendar under Permissions, and add your account with a sync app such as DAVx⁵ so events reach your calendar app.</string>
+    <string name="settings_calendar">Calendar</string>
+    <string name="settings_calendar_on">Allowed: reminders and events go straight into your calendar.</string>
+    <string name="settings_calendar_off">Optional. Lets reminders and events go straight into your calendar.</string>
     <string name="settings_permissions">Permissions</string>
     <string name="settings_notifications">Notifications</string>
     <string name="settings_notifications_on">Allowed: shows download progress and the wake word notice.</string>

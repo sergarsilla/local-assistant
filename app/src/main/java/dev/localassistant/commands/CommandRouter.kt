@@ -137,12 +137,9 @@ class CommandRouter {
                 "date" to parsed.at.toLocalDate().toString(),
                 "time" to "%02d:%02d".format(parsed.at.hour, parsed.at.minute),
                 "duration_minutes" to REMINDER_MINUTES,
+                "reminder" to parsed.isReminder,
             ),
-            if (spanish) {
-                "Te lo apunto en el calendario el $day a las $time: $subject. Confírmalo en pantalla."
-            } else {
-                "Adding it to your calendar on $day at $time: $subject. Confirm it on screen."
-            },
+            if (spanish) "Apuntado en tu calendario el $day a las $time: $subject." else "Added to your calendar on $day at $time: $subject.",
         )
     }
 
@@ -158,9 +155,15 @@ class CommandRouter {
             val spoken = date.format(DateTimeFormatter.ofPattern(if (spanish) "EEEE d 'de' MMMM 'a las' H:mm" else "EEEE, MMMM d 'at' H:mm", locale))
             return Command.Action(
                 "create_calendar_event",
-                mapOf("title" to if (spanish) "Alarma" else "Alarm", "date" to day.toString(), "time" to "%02d:%02d".format(at.first, at.second), "duration_minutes" to REMINDER_MINUTES),
-                if (spanish) "Las alarmas solo valen para las próximas 24 horas, así que te lo apunto en el calendario el $spoken. Confírmalo en pantalla."
-                else "Alarms only cover the next 24 hours, so it goes in the calendar for $spoken. Confirm it on screen.",
+                mapOf(
+                    "title" to if (spanish) "Alarma" else "Alarm",
+                    "date" to day.toString(),
+                    "time" to "%02d:%02d".format(at.first, at.second),
+                    "duration_minutes" to REMINDER_MINUTES,
+                    "reminder" to true,
+                ),
+                if (spanish) "Las alarmas solo valen para las próximas 24 horas, así que lo he apuntado en tu calendario el $spoken."
+                else "Alarms only cover the next 24 hours, so it went into your calendar for $spoken.",
             )
         }
         // "Mañana a las 7" is seven in the morning, not seven this evening.
