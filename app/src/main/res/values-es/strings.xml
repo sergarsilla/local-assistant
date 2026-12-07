@@ -296,5 +296,6 @@
     <string name="panel_tool_use_app">En la app: %1$s</string>
     <string name="panel_action_send_title">¿Lo envío?</string>
     <string name="panel_action_delete_title">¿Lo borro?</string>
+    <string name="panel_action_confirm_title">¿Lo confirmo?</string>
     <string name="panel_action_pay_title">¿Lo pago?</string>
 </resources>
