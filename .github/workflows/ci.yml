@@ -2,7 +2,9 @@ name: build
 
 on:
   # Every branch: work branches get a real Android build before anyone opens a pull request.
+  # Tags are left to the release workflow; the merge they point at was already built on main.
   push:
+    branches: ['**']
   pull_request:
   # Lets a build be started by hand, which is also the quickest way to tell a broken workflow
   # apart from an account whose Actions quota is exhausted and silently runs nothing.
@@ -49,6 +51,13 @@ jobs:
           java-version: '17'
 
       - uses: gradle/actions/setup-gradle@v4
+
+      # Robolectric downloads a full Android jar from Maven Central for the screenshot tests; when
+      # that download drops, the run fails with nothing wrong in the code.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('gradle/libs.versions.toml') }}
 
       # Unit tests, plus screenshot tests that render every screen under Robolectric.
       - name: Run unit and screenshot tests
