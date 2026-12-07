@@ -33,6 +33,8 @@ class AppControlTest {
         assertEquals(Consequence.Kind.DELETE, Consequence.of("Move to trash"))
         assertEquals(Consequence.Kind.PAY, Consequence.of("Comprar ahora"))
         assertEquals(Consequence.Kind.PAY, Consequence.of("Place order"))
+        assertEquals(Consequence.Kind.CONFIRM, Consequence.of("Confirm"))
+        assertEquals(Consequence.Kind.CONFIRM, Consequence.of("Aceptar"))
     }
 
     @Test

@@ -5,9 +5,12 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import android.os.SystemClock
+import dev.localassistant.screen.AppControl
 import dev.localassistant.screen.AppReaderService
-import org.json.JSONObject
+import dev.localassistant.screen.AppStep
+import dev.localassistant.screen.StepOutcome
 import java.util.Locale
+import org.json.JSONObject
 
 /**
  * Reads what an app shows, opening it first when one is named. The panel steps aside while it
@@ -25,7 +28,8 @@ class ReadAppTool(
         {"name":"read_app",
          "description":"Read the text an app shows, e.g. the latest chats in WhatsApp. Opens the app first if named; without a name reads the app under the assistant.",
          "parameters":{"type":"object","properties":{
-           "app":{"type":"string","description":"App name, optional."}},
+           "app":{"type":"string","description":"App name, optional."},
+           "section":{"type":"string","description":"Part of the app to open first, such as orders, when asked about it."}},
           "required":[]}}
     """.trimIndent()
 
@@ -55,10 +59,42 @@ class ReadAppTool(
             runCatching { launcher.launch(intent, leavesPanel = false) }
                 .onFailure { return@during error("could not open $label") }
             // An app opening from cold takes a few seconds to draw anything worth reading.
-            val screen = poll(OPEN_TIMEOUT_MS) { reader.read(own, onlyPackage = pkg) }
+            var screen = poll(OPEN_TIMEOUT_MS) { reader.read(own, onlyPackage = pkg) }
                 ?: return@during error("$label opened but showed nothing readable")
+            val section = arguments.optString("section").trim()
+            if (section.isNotEmpty()) {
+                val opened = openSection(AppControl(reader, own), section)
+                if (opened) {
+                    SystemClock.sleep(SECTION_SETTLE_MS)
+                    screen = poll(OPEN_TIMEOUT_MS) { reader.read(own) } ?: screen
+                } else {
+                    return@during JSONObject(result(label, screen.text))
+                        .put("note", "no part of $label is called $section; this is its main screen, say so if it does not answer the question")
+                        .toString()
+                }
+            }
             result(label, screen.text)
         }
+    }
+
+    /**
+     * Taps the part of the app named [section]. Shops keep orders under the account tab, so
+     * that is tried when the main screen does not show it.
+     */
+    private fun openSection(control: AppControl, section: String): Boolean {
+        fun tapSection() = control.sectionLabelOf(section)?.let { control.run(AppStep.Tap(it)) is StepOutcome.Done } == true
+        val opened = tapSection() || run {
+            val account = ACCOUNT_LABELS.firstNotNullOfOrNull { control.labelOf(it) } ?: return false
+            if (control.run(AppStep.Tap(account)) !is StepOutcome.Done) return false
+            poll(OPEN_TIMEOUT_MS) { tapSection().takeIf { it } } == true
+        }
+        if (!opened) return false
+        // A heading such as "Mis pedidos" often does nothing; its "Ver todo" link opens the list.
+        SystemClock.sleep(SECTION_SETTLE_MS)
+        if (control.sectionLabelOf(section) != null) {
+            SEE_ALL_LABELS.firstNotNullOfOrNull { control.labelOf(it) }?.let { control.run(AppStep.Tap(it)) }
+        }
+        return true
     }
 
     private fun result(app: String, text: String) =
@@ -68,6 +104,9 @@ class ReadAppTool(
 
     private companion object {
         const val SETTLE_TIMEOUT_MS = 2_000L
+        const val SECTION_SETTLE_MS = 1_500L
+        val SEE_ALL_LABELS = listOf("Ver todo", "Ver todos", "Ver más", "See all", "View all")
+        val ACCOUNT_LABELS = listOf("Mi cuenta", "Cuenta", "Perfil", "Tú", "Yo", "Account", "My account", "Profile", "You")
     }
 }
 

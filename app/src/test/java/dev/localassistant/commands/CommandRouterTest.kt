@@ -90,6 +90,22 @@ class CommandRouterTest {
     }
 
     @Test
+    fun `my things in an app are read from the app`() {
+        assertEquals(Command.Read("aliexpress", "pedidos"), es("cómo van mis pedidos de aliexpress"))
+        assertEquals(Command.Read("Amazon", "paquetes"), es("¿Dónde están mis paquetes de Amazon?"))
+    }
+
+    @Test
+    fun `the app named for a message is not part of it`() {
+        val via = es("escribe a Ana que llego tarde en WhatsApp") as Command.Action
+        assertEquals("Llego tarde", via.arguments["text"])
+        assertEquals("whatsapp", via.arguments["app"])
+        val byRecipient = es("escribe a Ana por WhatsApp que llego tarde") as Command.Action
+        assertEquals("Ana", byRecipient.arguments["recipient"])
+        assertEquals("whatsapp", byRecipient.arguments["app"])
+    }
+
+    @Test
     fun `messages to a group go to whatsapp`() {
         val ask = es("Pregunta en el grupo de WhatsApp Fútbol a qué hora quedamos") as Command.Action
         assertEquals("send_message", ask.tool)
