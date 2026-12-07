@@ -19,6 +19,7 @@ import dev.localassistant.system.SystemStatus
 import dev.localassistant.tools.MessagingApp
 import dev.localassistant.ui.components.OnResume
 import dev.localassistant.ui.components.rememberPermissionRequest
+import dev.localassistant.ui.components.rememberPermissionsRequest
 import dev.localassistant.ui.components.rememberWithNotifications
 import dev.localassistant.voice.VoicePack
 import dev.localassistant.wake.WakePhrase
@@ -33,6 +34,10 @@ fun SettingsRoute(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val askMic = rememberPermissionRequest(Manifest.permission.RECORD_AUDIO, viewModel::refresh)
     val askContacts = rememberPermissionRequest(Manifest.permission.READ_CONTACTS, viewModel::refresh)
+    val askCalendar = rememberPermissionsRequest(
+        arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR),
+        viewModel::refresh,
+    )
     val askNotifications = rememberPermissionRequest(Manifest.permission.POST_NOTIFICATIONS, viewModel::refresh)
     val withNotifications = rememberWithNotifications()
 
@@ -54,6 +59,7 @@ fun SettingsRoute(
             override fun openKeyboardSettings() = context.startActivity(SystemStatus.keyboardSettings)
             override fun requestMicrophone() = askMic()
             override fun requestContacts() = askContacts()
+            override fun requestCalendar() = askCalendar()
             override fun requestNotifications() = askNotifications()
             override fun openAccessibilitySettings() = context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             override fun openAppSettings() = context.startActivity(
@@ -61,6 +67,7 @@ fun SettingsRoute(
             )
             override fun setMapsApp(packageName: String?) = viewModel.setMapsApp(packageName)
             override fun setMessagingApp(app: MessagingApp) = viewModel.setMessagingApp(app)
+            override fun setCalendar(id: Long) = viewModel.setCalendar(id)
             override fun setListenOnOpen(value: Boolean) = viewModel.setListenOnOpen(value)
             override fun setSpeakReplies(value: Boolean) = viewModel.setSpeakReplies(value)
             override fun setKeyboardListens(value: Boolean) = viewModel.setKeyboardListens(value)

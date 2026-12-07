@@ -121,7 +121,7 @@ class ToolRegistry(private val context: Context, apps: AppPreferences) {
         AlarmTool(launcher, listener),
         OpenAppTool(context, launcher, stepAside, listener),
         MapsTool(apps, installed, launcher, listener),
-        CalendarTool(actions, listener),
+        CalendarTool(actions, CalendarStore(context), apps, listener),
         SendMessageTool(actions, contacts, apps, installed, listener, WhatsAppChat(context, launcher), stepAsideToAnswer),
         CallTool(launcher, contacts, listener),
         SiteSearchTool(launcher, listener),
