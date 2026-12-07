@@ -5,9 +5,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
@@ -60,6 +62,8 @@ interface SettingsActions {
     fun openAccessibilitySettings()
     fun setMapsApp(packageName: String?)
     fun setMessagingApp(app: MessagingApp)
+    fun setCalendar(id: Long)
+    fun requestCalendar()
     fun setListenOnOpen(value: Boolean)
     fun setSpeakReplies(value: Boolean)
     fun setKeyboardListens(value: Boolean)
@@ -291,6 +295,23 @@ private fun AppsCard(apps: AppsUi, actions: SettingsActions) {
                 summary = stringResource(R.string.settings_apps_whatsapp_note),
             )
         }
+        CardSubheader(stringResource(R.string.settings_apps_calendar))
+        if (apps.calendars.isEmpty()) {
+            Text(
+                stringResource(R.string.settings_apps_calendar_none),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = Spacing.l, vertical = Spacing.s),
+            )
+        }
+        apps.calendars.forEach { calendar ->
+            RadioRow(
+                label = calendar.name,
+                selected = apps.calendarId == calendar.id,
+                onClick = { actions.setCalendar(calendar.id) },
+                summary = calendar.account.takeIf { it != calendar.name },
+            )
+        }
     }
 }
 
@@ -312,6 +333,13 @@ private fun PermissionsCard(state: SettingsUiState, actions: SettingsActions) {
             icon = Icons.Filled.Person,
             granted = status.contactsGranted,
             request = actions::requestContacts,
+        )
+        PermissionRow(
+            title = stringResource(R.string.settings_calendar),
+            summary = stringResource(if (status.calendarGranted) R.string.settings_calendar_on else R.string.settings_calendar_off),
+            icon = Icons.Filled.DateRange,
+            granted = status.calendarGranted,
+            request = actions::requestCalendar,
         )
         PermissionRow(
             title = stringResource(R.string.settings_notifications),

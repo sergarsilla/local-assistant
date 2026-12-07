@@ -16,6 +16,7 @@ data class SystemStatus(
     val isAssistant: Boolean = false,
     val micGranted: Boolean = false,
     val contactsGranted: Boolean = false,
+    val calendarGranted: Boolean = false,
     val notificationsGranted: Boolean = false,
     val screenTextEnabled: Boolean = false,
     val screenshotEnabled: Boolean = false,
@@ -33,6 +34,7 @@ data class SystemStatus(
                 isAssistant = context.getSystemService(RoleManager::class.java)?.isRoleHeld(RoleManager.ROLE_ASSISTANT) == true,
                 micGranted = granted(Manifest.permission.RECORD_AUDIO),
                 contactsGranted = granted(Manifest.permission.READ_CONTACTS),
+                calendarGranted = granted(Manifest.permission.READ_CALENDAR) && granted(Manifest.permission.WRITE_CALENDAR),
                 notificationsGranted = granted(Manifest.permission.POST_NOTIFICATIONS),
                 // Not public API constants, but stable for years and what Settings itself writes.
                 screenTextEnabled = Settings.Secure.getInt(resolver, "assist_structure_enabled", 1) == 1,

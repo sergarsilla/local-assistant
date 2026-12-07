@@ -15,6 +15,8 @@ import dev.localassistant.models.Transfers
 import dev.localassistant.system.SystemStatus
 import dev.localassistant.tools.AppChoice
 import dev.localassistant.tools.InstalledApps
+import dev.localassistant.tools.CalendarChoice
+import dev.localassistant.tools.CalendarStore
 import dev.localassistant.tools.MessagingApp
 import dev.localassistant.voice.PackKind
 import dev.localassistant.voice.VoicePack
@@ -57,6 +59,9 @@ data class AppsUi(
     val mapsPackage: String? = null,
     val messaging: MessagingApp = MessagingApp.SMS,
     val whatsAppInstalled: Boolean = false,
+    val calendars: List<CalendarChoice> = emptyList(),
+    /** The calendar events go into, resolved: the picked one, or the account's own when none is. */
+    val calendarId: Long? = null,
 )
 
 sealed interface SettingsEvent {
@@ -71,8 +76,10 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     private val installedApps = InstalledApps(application)
     private val mapsChoices = MutableStateFlow(installedApps.mapsApps())
     private val whatsAppInstalled = MutableStateFlow(installedApps.whatsAppInstalled())
+    private val calendarStore = CalendarStore(application)
+    private val calendars = MutableStateFlow(calendarStore.writable())
 
-    private val appsState = combine(
+    private val mapsAndMessages = combine(
         mapsChoices,
         runtime.apps.mapsPackage,
         runtime.apps.messagingApp,
@@ -80,6 +87,12 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     ) { choices, maps, messaging, whatsApp ->
         // A maps app that was uninstalled since it was picked shows as nothing picked.
         AppsUi(choices, maps?.takeIf { chosen -> choices.any { it.packageName == chosen } }, messaging, whatsApp)
+    }
+    private val appsState = combine(mapsAndMessages, calendars, runtime.apps.calendarId) { apps, available, picked ->
+        apps.copy(
+            calendars = available,
+            calendarId = available.firstOrNull { it.id == picked }?.id ?: available.firstOrNull()?.id,
+        )
     }
     private val events = Channel<SettingsEvent>(Channel.BUFFERED)
     val messages: Flow<SettingsEvent> = events.receiveAsFlow()
@@ -126,7 +139,10 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         appLanguage.value = readAppLanguage()
         mapsChoices.value = installedApps.mapsApps()
         whatsAppInstalled.value = installedApps.whatsAppInstalled()
+        calendars.value = calendarStore.writable()
     }
+
+    fun setCalendar(id: Long) = runtime.apps.setCalendarId(id)
 
     fun setMapsApp(packageName: String?) = runtime.apps.setMapsPackage(packageName)
 
