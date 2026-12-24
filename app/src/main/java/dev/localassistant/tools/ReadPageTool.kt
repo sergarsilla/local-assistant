@@ -6,7 +6,7 @@ import java.net.URL
 import org.json.JSONObject
 
 /** Fetches one page and hands the model its readable text, without opening a browser. */
-class ReadPageTool(private val listener: ToolActivityListener) : AssistantTool {
+class ReadPageTool(private val listener: ToolActivityListener, private val allowed: () -> List<String>) : AssistantTool {
     override val name = "read_web_page"
 
     override fun describe() = """
@@ -20,6 +20,8 @@ class ReadPageTool(private val listener: ToolActivityListener) : AssistantTool {
     override fun run(arguments: JSONObject): String {
         val url = arguments.optString("url")
         if (!url.startsWith("https://")) return JSONObject().put("error", "only https pages can be read").toString()
+        // An address made up from a page's text could carry the conversation out with it.
+        if (url !in allowed()) return JSONObject().put("error", "only pages found by web_search can be read").toString()
         listener.onToolStarted(name, url)
         return runCatching { JSONObject().put("text", readableText(fetch(url)).take(MAX_CHARS)).toString() }
             .getOrElse { JSONObject().put("error", it.message ?: "fetch failed").toString() }

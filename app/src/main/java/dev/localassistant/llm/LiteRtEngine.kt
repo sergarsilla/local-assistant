@@ -9,9 +9,11 @@ import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.EngineConfig
+import com.google.ai.edge.litertlm.LiteRtLmJniException
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.MessageCallback
 import com.google.ai.edge.litertlm.OpenApiTool
+import com.google.ai.edge.litertlm.ResponseFormat
 import com.google.ai.edge.litertlm.SamplerConfig
 import com.google.ai.edge.litertlm.tool
 import dev.localassistant.loggable
@@ -55,6 +57,58 @@ class LiteRtEngine private constructor(
             conversationFor(messages, tools, prefill = true)
             Log.i(TAG, "Prepared the preface in ${SystemClock.elapsedRealtime() - started}ms")
         }
+    }
+
+    /**
+     * A conversation of its own for the form, beside the user's. It reads several sentences before
+     * it is started afresh: going through the instructions again takes seconds.
+     */
+    private var formConversation: Pair<Form, Conversation>? = null
+    private var formUses = 0
+
+    override suspend fun prepareForm(form: Form) {
+        withContext(Dispatchers.IO) { formConversationFor(form) }
+    }
+
+    private fun formConversationFor(form: Form): Conversation {
+        formConversation?.takeIf { it.first == form }?.let { return it.second }
+        closeForm()
+        formUses = 0
+        val started = SystemClock.elapsedRealtime()
+        return engine.createConversation(
+            ConversationConfig(
+                systemInstruction = Contents.of(form.instructions),
+                // The likeliest answer every time: this is reading, not writing.
+                samplerConfig = SamplerConfig(topK = 1, topP = 1.0, temperature = 0.0),
+                prefillPrefaceOnInit = true,
+                enableResponseFormat = true,
+            ),
+        ).also {
+            formConversation = form to it
+            Log.i(TAG, "Prepared the form in ${SystemClock.elapsedRealtime() - started}ms")
+        }
+    }
+
+    override suspend fun fill(form: Form, text: String): String? = withContext(Dispatchers.IO) {
+        val started = SystemClock.elapsedRealtime()
+        try {
+            val filled = formConversationFor(form)
+                .sendMessage(text, responseFormat = ResponseFormat.json(form.schema), maxOutputToken = MAX_FORM_TOKENS)
+                .toString()
+            Log.i(TAG, "Filled the form in ${SystemClock.elapsedRealtime() - started}ms: ${loggable(filled)}")
+            filled
+        } catch (e: LiteRtLmJniException) {
+            Log.w(TAG, "The form could not be filled", e)
+            closeForm()
+            null
+        } finally {
+            if (++formUses >= MAX_FORM_USES) closeForm()
+        }
+    }
+
+    private fun closeForm() {
+        formConversation?.let { (_, spent) -> runCatching { spent.close() } }
+        formConversation = null
     }
 
     override fun contextFill(): Float? =
@@ -192,6 +246,7 @@ class LiteRtEngine private constructor(
     private fun List<ChatMessage>.withoutImages() = map { if (it.image == null) it else it.copy(image = null) }
 
     override fun close() {
+        closeForm()
         conversation?.let { runCatching { it.close() } }
         conversation = null
         engine.close()
@@ -199,6 +254,8 @@ class LiteRtEngine private constructor(
 
     companion object {
         private const val TAG = "LiteRtEngine"
+        private const val MAX_FORM_USES = 10
+        private const val MAX_FORM_TOKENS = 160
         private const val CANCEL_WAIT_MS = 3_000L
 
         /** Compared by identity, so no text the model writes can be mistaken for it. */

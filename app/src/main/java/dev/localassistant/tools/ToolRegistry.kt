@@ -4,7 +4,11 @@ import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.widget.Toast
+import dev.localassistant.R
 import kotlin.concurrent.thread
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -12,8 +16,8 @@ import kotlinx.coroutines.flow.asStateFlow
 
 data class ToolActivity(val name: String, val summary: String)
 
-/** Everything the model is allowed to do, plus what it is doing right now. */
-class ToolRegistry(private val context: Context, apps: AppPreferences) {
+/** Everything the assistant can do on the phone, plus what it is doing right now. */
+class ToolRegistry(private val context: Context, private val apps: AppPreferences) {
     val actions = ActionQueue()
 
     /**
@@ -73,7 +77,7 @@ class ToolRegistry(private val context: Context, apps: AppPreferences) {
         work()
     }
 
-    /** As [stepAside], for a tool whose result the user will want to read in the panel. */
+    /** As [stepAside], for an action whose result the user will want to read in the panel. */
     private val stepAsideToAnswer = PanelAside { work -> stepAside.during(work).also { answerToShow = true } }
 
     /**
@@ -116,12 +120,13 @@ class ToolRegistry(private val context: Context, apps: AppPreferences) {
     private val contacts = ContactsDirectory(context)
     private val installed = InstalledApps(context)
 
-    private val onDevice = listOf(
-        TimerTool(launcher, listener),
-        AlarmTool(launcher, listener),
-        OpenAppTool(context, launcher, stepAside, listener),
+    private val search = WebSearchTool(listener)
+
+    val agenda = Agenda(context, launcher, CalendarStore(context), apps)
+
+    private val actionsOnPhone = listOf(
+        OpenAppTool(context, launcher, listener),
         MapsTool(apps, installed, launcher, listener),
-        CalendarTool(actions, CalendarStore(context), apps, listener),
         SendMessageTool(actions, contacts, apps, installed, listener, WhatsAppChat(context, launcher), stepAsideToAnswer),
         CallTool(launcher, contacts, listener),
         SiteSearchTool(launcher, listener),
@@ -129,21 +134,25 @@ class ToolRegistry(private val context: Context, apps: AppPreferences) {
         ReadAppTool(context, launcher, stepAsideToAnswer, listener),
         UseAppTool(context, launcher, stepAsideToAnswer, actions, listener),
     )
-    private val online = listOf(WebSearchTool(listener), ReadPageTool(listener))
+    private val lookups = listOf(search, ReadPageTool(listener) { search.found })
+
+    /** What the app itself can run for an order it understood. */
+    fun action(name: String): PhoneAction? = actionsOnPhone.firstOrNull { it.name == name }
 
     /**
-     * Web tools are only offered when the user enabled them and the network permission is on, so
-     * the model never promises a search it cannot make.
+     * What the model may call by itself: only looking things up, and only when the user enabled
+     * it and the network permission is on, so it never promises a search it cannot make.
      */
-    fun available(): List<AssistantTool> = onDevice + if (webSearchEnabled()) online else emptyList()
+    fun forModel(): List<AssistantTool> = if (webSearchEnabled()) lookups else emptyList()
+
+    /** Pages the last search found, best first. */
+    val foundPages: List<String> get() = search.found
+
+    /** The app messages are read in when the user names none. */
+    fun messagingAppName() = if (apps.messagingApp.value == MessagingApp.WHATSAPP && installed.whatsAppInstalled()) "WhatsApp" else "Messages"
 
     fun webSearchEnabled() = _webSearch.value && networkAllowed()
 
-    /** Runs the action the user just confirmed, from wherever activity starts are allowed. */
-    /**
-     * An in-app step runs with the panel closed for good: the turn is over, and the user stays in
-     * the app to see what happened.
-     */
     /** Drops the waiting action and takes back what preparing it left behind in another app. */
     fun discardPendingAction() {
         val undo = actions.pending.value?.undo
@@ -157,12 +166,19 @@ class ToolRegistry(private val context: Context, apps: AppPreferences) {
         }
     }
 
+    /**
+     * Runs the action the user just confirmed. An in-app step runs with the panel closed for
+     * good, so how it went is shown as a notice over the app it happened in.
+     */
     fun confirmPendingAction() = actions.confirm(launcher) { perform ->
         val hide = hidePanel
         thread(name = "in-app action") {
             hide?.invoke()
             awaitPanelGone()
-            perform()
+            val worked = perform()
+            Handler(Looper.getMainLooper()).post {
+                Toast.makeText(context, if (worked) R.string.action_done else R.string.action_not_done, Toast.LENGTH_LONG).show()
+            }
         }
     }
 

@@ -150,6 +150,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
 
     fun setListenOnOpen(value: Boolean) = runtime.voiceSettings.update { it.copy(listenOnOpen = value) }
 
+    fun setOpenInConversation(value: Boolean) = runtime.voiceSettings.update { it.copy(openInConversation = value) }
     fun setSpeakReplies(value: Boolean) = runtime.voiceSettings.update { it.copy(speakReplies = value) }
 
     fun setKeyboardListens(value: Boolean) = runtime.voiceSettings.update { it.copy(keyboardListensOnOpen = value) }

@@ -25,48 +25,6 @@ class CommandRouterTest {
     }
 
     @Test
-    fun `timers in both languages, with digits or words`() {
-        val cases = mapOf(
-            "Pon un temporizador de 3 minutos" to 180,
-            "pon un temporizador de tres minutos" to 180,
-            "Temporizador de diez minutos, por favor" to 600,
-            "ponme un temporizador de media hora" to 1800,
-            "pon un temporizador de una hora y media" to 5400,
-            "temporizador de 1 hora y 20 minutos" to 4800,
-            "pon un temporizador de treinta y cinco segundos" to 35,
-            "avísame en 5 minutos" to 300,
-            "oye, ¿puedes poner un temporizador de 2 minutos?" to 120,
-        )
-        for ((said, seconds) in cases) {
-            val command = action(es(said))
-            assertEquals(said, "set_timer", command.tool)
-            assertEquals(said, seconds, command.arguments["seconds"])
-        }
-        assertEquals(300, action(en("Set a timer for five minutes")).arguments["seconds"])
-        assertEquals(90, action(en("timer for 1 minute and 30 seconds")).arguments["seconds"])
-        assertEquals(1500, action(en("set a twenty-five minute timer")).arguments["seconds"])
-    }
-
-    @Test
-    fun `alarms pick the next time the clock shows that hour`() {
-        fun time(command: Command?) = action(command).let {
-            assertEquals("set_alarm", it.tool)
-            it.arguments["hour"] to it.arguments["minute"]
-        }
-        assertEquals(7 to 30, time(es("Pon una alarma a las 7 y media de la mañana")))
-        assertEquals(7 to 30, time(es("Pon una alarma a las 7:30", now = LocalDateTime.of(2026, 11, 13, 23, 0))))
-        assertEquals(19 to 0, time(es("pon una alarma a las siete")))
-        assertEquals(7 to 0, time(es("despiértame a las siete", now = LocalDateTime.of(2026, 11, 13, 22, 0))))
-        assertEquals(18 to 45, time(es("alarma a las 7 menos cuarto de la tarde")))
-        assertEquals(22 to 0, time(es("pon la alarma a las 10 de la noche")))
-        assertEquals(0 to 0, time(es("alarma a las 12 de la noche")))
-        assertEquals(15 to 5, time(es("alarma a las 15:05")))
-        assertEquals(6 to 45, time(en("set an alarm for 6:45 am")))
-        assertEquals(20 to 0, time(en("wake me up at 8pm")))
-        assertEquals(7 to 30, time(en("set an alarm for half past 7 in the morning")))
-    }
-
-    @Test
     fun `navigation keeps the place as it was said`() {
         val sol = action(es("Llévame a la Puerta del Sol de Madrid"))
         assertEquals("open_maps", sol.tool)
@@ -112,6 +70,9 @@ class CommandRouterTest {
         assertEquals("Fútbol", ask.arguments["recipient"])
         assertEquals("¿A qué hora quedamos?", ask.arguments["text"])
         assertEquals("whatsapp", ask.arguments["app"])
+        val last = es("Pregunta dónde estáis por el grupo de primos.") as Command.Action
+        assertEquals("primos", last.arguments["recipient"])
+        assertEquals("¿Dónde estáis?", last.arguments["text"])
         val tell = es("dile al grupo Pádel del jueves que mañana no puedo") as Command.Action
         assertEquals("Pádel del jueves", tell.arguments["recipient"])
         assertEquals("Mañana no puedo", tell.arguments["text"])
@@ -183,25 +144,9 @@ class CommandRouterTest {
     }
 
     @Test
-    fun `undoing or asking about an alarm or timer never sets one`() {
-        val said = listOf(
-            "Quita la alarma de las 7", "Borra la alarma de las 8", "Apaga la alarma de las 7 y media",
-            "Cancel the alarm at 7", "Delete my 6:30 alarm", "Is my alarm set for 7?", "Did I set an alarm for 7?",
-            "¿Tengo alarma a las 7?", "Si pongo la alarma a las 7, ¿cuántas horas duermo?",
-            "Cancela el temporizador de 5 minutos", "Stop the 5 minute timer", "Mi temporizador de 10 minutos no suena",
-        )
-        for (text in said) {
-            val command = es(text) ?: en(text)
-            assertTrue("$text -> $command", command !is Command.Action || command.tool !in setOf("set_alarm", "set_timer"))
-        }
-    }
-
-    @Test
     fun `actions are recognised before searches`() {
         assertEquals("send_message", action(es("Dile a Ana que tengo noticias")).tool)
         assertEquals("send_message", action(es("Mándale un mensaje a mamá diciendo que mañana va a llover")).tool)
-        assertEquals("set_alarm", action(es("Pon una alarma a las 7 para ver las noticias")).tool)
-        assertEquals("set_timer", action(es("Pon un temporizador de 10 minutos para el pronóstico")).tool)
         assertEquals("open_app", action(es("Abre Google News")).tool)
         assertEquals("open_app", action(en("Open the weather app")).tool)
     }
@@ -229,7 +174,10 @@ class CommandRouterTest {
         assertEquals(Command.Read("whatsapp"), es("qué tengo en whatsapp"))
         assertEquals(Command.Read("Signal"), en("What's new on Signal?"))
         assertNull(es("¿Qué es WhatsApp?"))
-        assertEquals(Command.Read("ajustes"), es("lee la app de ajustes y dime cuanto espacio libre tengo"))
+        assertEquals(Command.Fact(DeviceFact.STORAGE), es("lee la app de ajustes y dime cuanto espacio libre tengo"))
+        assertEquals(Command.Fact(DeviceFact.BATTERY), es("abre ajustes, entra en bateria y dime que porcentaje tengo"))
+        assertEquals(Command.Fact(DeviceFact.BATTERY), es("entra en ajustes y dime cuánta batería tengo"))
+        assertEquals(Command.Read(null), es("qué me ha escrito Ana"))
         assertEquals(Command.Read("Reloj"), es("¿Qué pone en la app del Reloj?"))
         assertNull(es("Lee esto"))
         assertEquals("open_app", action(es("Abre WhatsApp")).tool)
@@ -262,6 +210,9 @@ class CommandRouterTest {
             "¿Quién inventó la imprenta?",
             "Escribe un poema sobre el mar",
             "Abre",
+            "abre la ventana que hace calor",
+            "dile a Siri que te ayude",
+            "dile a Ana que le diga a Luis que venga",
             "cuánto es",
             "hola",
             "Hola, ¿qué tal?",

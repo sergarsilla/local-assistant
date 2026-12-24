@@ -97,15 +97,26 @@ class EngineHolder(
      * Loads the model and processes the fixed start of the prompt while the user is still
      * speaking or typing. [preface] supplies that start: the system message and the tools.
      */
-    fun preload(preface: (() -> Pair<List<ChatMessage>, List<AssistantTool>>)? = null) {
+    fun preload(form: Form? = null, preface: (() -> Pair<List<ChatMessage>, List<AssistantTool>>)? = null) {
         cancelRelease()
         scope.launch {
             runCatching {
                 use { engine ->
+                    // First, because an order waits for it and a conversation can start without its own.
+                    form?.let { engine.prepareForm(it) }
                     val (messages, tools) = preface?.invoke() ?: return@use
                     engine.prepare(messages, if (engine.supportsTools) tools else emptyList())
                 }
             }.onFailure { if (it !is NoModelException) Log.w(TAG, "Preload failed", it) }
+        }
+    }
+
+    /** Gets [form] ready again if the model is still in memory; never loads it for that. */
+    fun prepareIfLoaded(form: Form) {
+        if (loaded == null) return
+        scope.launch {
+            runCatching { useMutex.withLock { loaded?.second?.prepareForm(form) } }
+                .onFailure { Log.w(TAG, "The form could not be prepared", it) }
         }
     }
 

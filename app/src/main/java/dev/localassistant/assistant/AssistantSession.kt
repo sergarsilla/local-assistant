@@ -50,6 +50,7 @@ class AssistantSession(context: Context) :
     private val store = ViewModelStore()
     private var showRequestedAt = 0L
     private var closedByUser = false
+    private var wasConversing = false
     private val mainHandler = Handler(Looper.getMainLooper())
     val screen = ScreenContext()
     private val chat = ChatSession(
@@ -123,12 +124,17 @@ class AssistantSession(context: Context) :
         // the user is still reading it, and nothing they can do needs the model this soon.
         val returning = args?.getBoolean(AssistantService.EXTRA_RETURNING, false) == true
         val voicePrefs = AssistantRuntime.voiceSettings.state.value
-        // Conversation mode carries on after the panel stepped aside for an app, too.
-        val converse = voicePrefs.conversationMode
+        // A conversation carries on after the panel stepped aside for an app; a new panel only
+        // opens in one when the user asked for that in Settings.
+        val converse = if (returning) wasConversing else voicePrefs.openInConversation
+        wasConversing = false
         val willListen = converse || (!returning && (byWakeWord || voicePrefs.listenOnOpen))
         afterFirstFrame {
-            stopPanning()
-            AssistantRuntime.engine.preload(chat::preface)
+            settleWindow()
+            // The first time a process shows the panel the window is still being set up and what
+            // it was just told is lost, although reading it back says otherwise.
+            mainHandler.postDelayed(::settleWindow, SETTLE_AGAIN_MS)
+            AssistantRuntime.engine.preload(ChatSession.FORM, chat::preface)
             voice.preload(imminent = willListen)
         }
         // Sending the user to another app means getting out of their way; a timer does not.
@@ -153,6 +159,7 @@ class AssistantSession(context: Context) :
         AssistantRuntime.tools.onPanelHidden()
         if (!closedByUser && AssistantRuntime.tools.panelAway) {
             // A tool moved the panel out of the way to use the app below; the turn goes on.
+            wasConversing = voice.conversation.value
             voice.stopListening()
             lifecycleRegistry.currentState = Lifecycle.State.CREATED
             return
@@ -196,6 +203,7 @@ class AssistantSession(context: Context) :
 
     private companion object {
         const val NO_CONVERSATION = -1L
+        const val SETTLE_AGAIN_MS = 400L
     }
 
     /** Runs [work] on the main thread once the panel has actually been drawn, and only once. */
@@ -205,12 +213,16 @@ class AssistantSession(context: Context) :
      * screen with an empty band where it should have been. The mode only reaches a window that
      * is already on screen through the window manager; set any earlier, the system replaces it.
      */
-    private fun stopPanning() {
+    private fun settleWindow() {
         val panel = window.window ?: return
         val decor = panel.decorView
         if (!decor.isAttachedToWindow) return
         val attributes = panel.attributes
         attributes.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        // Session windows also come with a translucent gesture bar, whose dark band cuts the light
+        // off at its brightest.
+        @Suppress("DEPRECATION")
+        attributes.flags = attributes.flags and WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION.inv()
         runCatching { panel.windowManager.updateViewLayout(decor, attributes) }
             .onFailure { Log.w(AssistantService.TAG, "Could not set the panel's keyboard mode", it) }
     }

@@ -23,20 +23,22 @@ Built and measured on a Pixel 10 running GrapheneOS, with no dependency on Googl
   handles on GrapheneOS without Google's app; and it ships a voice keyboard for any text field.
 - **Optional wake word.** A 5 MB keyword spotter bundled in the APK can listen for "Hey computer"
   in the background. Off by default, with a notification while it runs.
-- **Acts on the phone.** Timers, alarms, opening apps, maps and navigation, calendar events, text
-  messages and calls, finding people in your contacts if you allow it. It can also search inside
-  YouTube, Amazon, AliExpress or Wikipedia, and open a link a web search found. Anything that sends or
-  creates something waits for an explicit confirmation. How reliably this works depends on the
-  model; see the note below.
+- **Acts on the phone.** Timers, alarms, reminders and calendar events, once or on chosen
+  weekdays, which it can also list, move and remove when it made them; opening apps, maps and
+  navigation, WhatsApp or text messages and calls. It can also search inside YouTube, Amazon,
+  AliExpress or Wikipedia, and open a page a web search found. Sending always waits for your tap.
+- **Orders are the app's job, not the model's.** The app reads the order and the date itself. When
+  the wording is unusual, the model only fills in a form with your own words; the app checks them,
+  works out the date and asks before acting. What it then tells you is read back from the calendar
+  or the clock. The model has no way to act on the phone.
 - **Searches the web only if you turn it on.** Off by default. When enabled, the model can query
   DuckDuckGo and read public HTTPS pages as text; no browser is opened. Remove the network
   permission and everything else still works.
 - **Reads the screen on request.** Only when Android's "use text from screen" is enabled, and only
   when you tap the chip or ask about the screen ("summarise this"). With a vision model, it can
   also look at a screenshot.
-- **Reads and uses other apps when asked.** "What's new on Signal?" or "abre ajustes, entra en
-  batería y dime qué porcentaje tengo" opens the app, reads it, taps, types or scrolls step by step,
-  and answers in the panel. A tap that sends, deletes or pays never happens on its own: it waits on
+- **Reads and uses other apps when asked.** "What's new on Signal?" opens the app, reads it and
+  answers in the panel; "toca Batería" or "baja" takes one step in the app on screen. A tap that sends, deletes or pays never happens on its own: it waits on
   a card in the panel until you confirm. It needs an accessibility service you turn on yourself; it
   acts only when asked, skips password fields, and what it reads goes only to the on-device model.
 - **Keeps history on the phone, if you want.** Conversations are stored in SQLite with
@@ -86,7 +88,8 @@ not sign, because an unsigned one installs nowhere.
 - `assistant/` — the `VoiceInteractionService`, its session (the panel) and the recognizers.
 - `llm/` — the engine interface, llama.cpp and LiteRT-LM engines, and the chat session.
 - `voice/`, `keyboard/`, `wake/` — speech in and out, dictation, the voice keyboard, the wake word.
-- `tools/` — what the model can do on the phone.
+- `commands/` — understanding orders: the router, dates, and the form the model fills in.
+- `tools/` — what the assistant can do on the phone.
 - `ui/` — Compose screens as Route / Screen / ViewModel on a small design system in `ui/theme` and
   `ui/components`.
 

@@ -21,17 +21,9 @@ class ReadAppTool(
     private val launcher: ActivityLauncher,
     private val aside: PanelAside,
     private val listener: ToolActivityListener,
-) : AssistantTool {
+) : PhoneAction {
     override val name = "read_app"
 
-    override fun describe() = """
-        {"name":"read_app",
-         "description":"Read the text an app shows, e.g. the latest chats in WhatsApp. Opens the app first if named; without a name reads the app under the assistant.",
-         "parameters":{"type":"object","properties":{
-           "app":{"type":"string","description":"App name, optional."},
-           "section":{"type":"string","description":"Part of the app to open first, such as orders, when asked about it."}},
-          "required":[]}}
-    """.trimIndent()
 
     override fun run(arguments: JSONObject): String {
         val reader = AppReaderService.instance

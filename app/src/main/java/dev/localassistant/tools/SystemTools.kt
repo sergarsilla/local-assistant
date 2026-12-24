@@ -3,11 +3,6 @@ package dev.localassistant.tools
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.provider.AlarmClock
-import android.provider.CalendarContract
-import dev.localassistant.screen.AppControl
-import dev.localassistant.screen.AppReaderService
-import java.util.Calendar
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,17 +16,20 @@ fun interface ActivityLauncher {
 }
 
 /** What a proposed action does, so the panel can phrase its question and pick an icon. */
-enum class ActionKind { MESSAGE, CALENDAR_EVENT, SEND, DELETE, PAY, CONFIRM }
+enum class ActionKind { MESSAGE, CALENDAR_EVENT, SCHEDULE, OPEN, SEND, DELETE, PAY, CONFIRM }
 
 /**
- * An action the model proposed; it only runs when the user taps it. Either an [intent] for another
- * app to handle, or a step to [perform] inside the app on screen.
+ * An action that only runs once the user agrees: an [intent] for another app to handle, a step to
+ * [perform] inside the app on screen, or work the app does itself and then reports on ([carryOut]).
  */
 data class PendingAction(
     val kind: ActionKind,
     val detail: String,
     val intent: Intent? = null,
-    val perform: (() -> Unit)? = null,
+    /** Returns whether it worked, which is shown once the panel is gone. */
+    val perform: (() -> Boolean)? = null,
+    /** Returns the sentence that says how it went; being harmless to repeat, a spoken "sí" is enough for it. */
+    val carryOut: (suspend () -> String)? = null,
     /** Takes back what preparing it left in another app, such as text typed into a chat. */
     val undo: (() -> Unit)? = null,
 )
@@ -49,7 +47,7 @@ class ActionQueue {
         _pending.value = null
     }
 
-    fun confirm(launcher: ActivityLauncher, inApp: (() -> Unit) -> Unit) {
+    fun confirm(launcher: ActivityLauncher, inApp: (() -> Boolean) -> Unit) {
         val action = _pending.value ?: return
         _pending.value = null
         action.intent?.let { launcher.launch(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), true) }
@@ -57,81 +55,13 @@ class ActionQueue {
     }
 }
 
-/** Timers start straight away: they are trivially reversible and asking would only get in the way. */
-class TimerTool(private val launcher: ActivityLauncher, private val listener: ToolActivityListener) : AssistantTool {
-    override val name = "set_timer"
-
-    override fun describe() = """
-        {"name":"set_timer",
-         "description":"Start a countdown timer.",
-         "parameters":{"type":"object","properties":{
-           "seconds":{"type":"integer"},
-           "label":{"type":"string"}},
-          "required":["seconds"]}}
-    """.trimIndent()
-
-    override fun run(arguments: JSONObject): String {
-        val seconds = arguments.optInt("seconds")
-        if (seconds !in 1..86_400) return JSONObject().put("error", "seconds out of range").toString()
-        val label = arguments.optString("label").ifBlank { null }
-        listener.onToolStarted(name, label ?: "${seconds}s")
-        val intent = Intent(AlarmClock.ACTION_SET_TIMER)
-            .putExtra(AlarmClock.EXTRA_LENGTH, seconds)
-            .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
-            .apply { label?.let { putExtra(AlarmClock.EXTRA_MESSAGE, it) } }
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        return start(launcher, intent, "timer started", leavesPanel = false)
-    }
-}
-
-class AlarmTool(private val launcher: ActivityLauncher, private val listener: ToolActivityListener) : AssistantTool {
-    override val name = "set_alarm"
-
-    override fun describe() = """
-        {"name":"set_alarm",
-         "description":"Set an alarm that rings at the next time the clock shows this time, within 24 hours. For a reminder on another day, or any reminder with a date, use create_calendar_event instead.",
-         "parameters":{"type":"object","properties":{
-           "hour":{"type":"integer","description":"0-23"},
-           "minute":{"type":"integer","description":"0-59"},
-           "label":{"type":"string"}},
-          "required":["hour","minute"]}}
-    """.trimIndent()
-
-    override fun run(arguments: JSONObject): String {
-        val hour = arguments.optInt("hour", -1)
-        val minute = arguments.optInt("minute", -1)
-        if (hour !in 0..23 || minute !in 0..59) return JSONObject().put("error", "invalid time").toString()
-        val label = arguments.optString("label").ifBlank { null }
-        listener.onToolStarted(name, "%02d:%02d".format(hour, minute))
-        val intent = Intent(AlarmClock.ACTION_SET_ALARM)
-            .putExtra(AlarmClock.EXTRA_HOUR, hour)
-            .putExtra(AlarmClock.EXTRA_MINUTES, minute)
-            .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
-            .apply { label?.let { putExtra(AlarmClock.EXTRA_MESSAGE, it) } }
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val now = Calendar.getInstance()
-        val later = hour * 60 + minute > now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
-        // The model told the user an alarm at 00:00 was on the day they asked for; say when it really rings.
-        val day = if (later) "today" else "tomorrow"
-        return start(launcher, intent, "alarm set for %02d:%02d %s".format(hour, minute, day), leavesPanel = false)
-    }
-}
-
 class OpenAppTool(
     private val context: Context,
     private val launcher: ActivityLauncher,
-    private val aside: PanelAside,
     private val listener: ToolActivityListener,
-) : AssistantTool {
+) : PhoneAction {
     override val name = "open_app"
 
-    override fun describe() = """
-        {"name":"open_app",
-         "description":"Open an installed app for the user. To find out what an app shows, use read_app instead.",
-         "parameters":{"type":"object","properties":{
-           "name":{"type":"string","description":"App name."}},
-          "required":["name"]}}
-    """.trimIndent()
 
     override fun run(arguments: JSONObject): String {
         if (AppMatcher.normalize(arguments.optString("name")).isEmpty()) {
@@ -141,36 +71,12 @@ class OpenAppTool(
         val packages = context.packageManager
         val installed = InstalledLaunchers.list(context)
         val match = InstalledLaunchers.find(context, arguments.optString("name"), installed)
-            // The model may use another language for the app name, so it gets the real list to retry.
-            ?: return JSONObject()
-                .put("error", "app not found")
-                .put("installed_apps", JSONArray(installed.map { it.second }.sorted().take(MAX_LISTED_APPS)))
-                .toString()
+            ?: return JSONObject().put("error", "app not found").put(NO_SUCH_APP, arguments.optString("name")).toString()
         val intent = packages.getLaunchIntentForPackage(match.first)
             ?: return JSONObject().put("error", "app cannot be opened").toString()
-        // The panel only steps aside: "open Settings and go to Battery" goes on in the same turn.
-        return aside.during {
-            val opened = start(launcher, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "opened ${match.second}", false, match.second)
-            withLabels(opened, match.first)
-        }
+        return start(launcher, intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), "opened ${match.second}", true, match.second)
     }
 
-    /**
-     * What can be tapped in the app just opened, so a next step uses the words on screen: the
-     * screen may be in another language than the user's ("Battery" for "batería").
-     */
-    private fun withLabels(result: String, pkg: String): String {
-        val reader = AppReaderService.instance ?: return result
-        val control = AppControl(reader, context.packageName)
-        val labels = poll(OPEN_TIMEOUT_MS) {
-            control.takeIf { it.topPackage() == pkg }?.tappableLabels()?.takeIf { it.isNotEmpty() }
-        } ?: return result
-        return JSONObject(result).put("labels", JSONArray(labels)).toString()
-    }
-
-    private companion object {
-        const val MAX_LISTED_APPS = 40
-    }
 }
 
 /** Finds the installed app a spoken name refers to. */
@@ -222,84 +128,14 @@ object AppMatcher {
             .replace(Regex("\\p{M}+"), "")
 }
 
-/**
- * Adds an event or reminder straight to the calendar the user picked. Without a calendar on the
- * phone it falls back to the calendar app's own form, which the user confirms and saves.
- */
-class CalendarTool(
-    private val queue: ActionQueue,
-    private val calendars: CalendarStore,
-    private val preferences: AppPreferences,
-    private val listener: ToolActivityListener,
-) : AssistantTool {
-    override val name = "create_calendar_event"
+/** Set in an open_app error when no installed app has that name. */
+const val NO_SUCH_APP = "no_such_app"
 
-    override fun describe() = """
-        {"name":"create_calendar_event",
-         "description":"Add a calendar event or a reminder for a given day.",
-         "parameters":{"type":"object","properties":{
-           "title":{"type":"string"},
-           "date":{"type":"string","description":"YYYY-MM-DD"},
-           "time":{"type":"string","description":"HH:MM, 09:00 when no time was said"},
-           "duration_minutes":{"type":"integer","description":"default 60"},
-           "reminder":{"type":"boolean","description":"true for a reminder: the alert rings at the time itself"}},
-          "required":["title","date"]}}
-    """.trimIndent()
+/** Set when a name matches several contacts: their names. */
+const val CANDIDATES = "candidates"
 
-    override fun run(arguments: JSONObject): String {
-        val title = arguments.optString("title").ifBlank { return invalid("missing title") }
-        val date = arguments.optString("date")
-        val time = arguments.optString("time").ifBlank { DEFAULT_TIME }
-        val start = parse(date, time) ?: return invalid("invalid date or time")
-        val minutes = arguments.optInt("duration_minutes", 60).coerceIn(5, 24 * 60)
-        val alert = if (arguments.optBoolean("reminder")) 0 else EVENT_ALERT_MINUTES
-        listener.onToolStarted(name, "$title · $date $time")
-        val calendar = calendars.writable().let { all -> all.firstOrNull { it.id == preferences.calendarId.value } ?: all.firstOrNull() }
-        if (calendar != null) {
-            if (!calendars.insert(calendar.id, title, start, start + minutes * 60_000L, alert)) {
-                return invalid("the calendar ${calendar.name} did not accept the event")
-            }
-            return JSONObject()
-                .put("status", "added to the calendar ${calendar.name}")
-                .put("date", date)
-                .put("time", time)
-                .toString()
-        }
-        val intent = Intent(Intent.ACTION_INSERT)
-            .setData(CalendarContract.Events.CONTENT_URI)
-            .putExtra(CalendarContract.Events.TITLE, title)
-            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
-            .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, start + minutes * 60_000L)
-        queue.propose(PendingAction(ActionKind.CALENDAR_EVENT, "$title · $date $time", intent))
-        return JSONObject()
-            .put("status", "waiting for the user to confirm, then save it in the calendar app")
-            .put(CONFIRM_ON_SCREEN, true)
-            .put("date", date)
-            .put("time", time)
-            .toString()
-    }
-
-    private companion object {
-        const val DEFAULT_TIME = "09:00"
-        const val EVENT_ALERT_MINUTES = 10
-    }
-
-    private fun parse(date: String, time: String): Long? {
-        val day = Regex("(\\d{4})-(\\d{2})-(\\d{2})").find(date)?.destructured ?: return null
-        val clock = Regex("(\\d{1,2}):(\\d{2})").find(time)?.destructured ?: return null
-        val (year, month, dayOfMonth) = day
-        val (hour, minute) = clock
-        return Calendar.getInstance().apply {
-            set(year.toInt(), month.toInt() - 1, dayOfMonth.toInt(), hour.toInt(), minute.toInt(), 0)
-            set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-    }
-
-    private fun invalid(reason: String) = JSONObject().put("error", reason).toString()
-}
-
-/** Set when a prepared action still waits for the user's tap in the panel. */
-const val CONFIRM_ON_SCREEN = "confirm_on_screen"
+/** Set when no contact has that name. */
+const val NO_SUCH_CONTACT = "no_such_contact"
 
 /** Set in a send_message error when WhatsApp has no chat by that name. */
 const val NO_SUCH_CHAT = "no_such_chat"
@@ -315,18 +151,9 @@ class SendMessageTool(
     private val listener: ToolActivityListener,
     private val whatsApp: WhatsAppChat? = null,
     private val aside: PanelAside? = null,
-) : AssistantTool {
+) : PhoneAction {
     override val name = "send_message"
 
-    override fun describe() = """
-        {"name":"send_message",
-         "description":"Prepare a message to a person or a group chat for the user to confirm.",
-         "parameters":{"type":"object","properties":{
-           "recipient":{"type":"string","description":"Contact name, group name or phone number."},
-           "text":{"type":"string"},
-           "app":{"type":"string","description":"whatsapp or sms, when the user names one."}},
-          "required":["recipient","text"]}}
-    """.trimIndent()
 
     override fun run(arguments: JSONObject): String {
         val recipient = arguments.optString("recipient").ifBlank { return error("missing recipient") }
@@ -348,7 +175,7 @@ class SendMessageTool(
             // Without the permission the messaging app asks who to send it to.
             Recipient.NoPermission -> ""
         }
-        val route = AppRouting.message(app, installed.whatsAppInstalled(), number)
+        val route = AppRouting.message(app, installed.whatsAppInstalled(), installed.international(number))
         val intent = when (route) {
             MessageRoute.Sms -> Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${Uri.encode(number)}"))
                 .putExtra("sms_body", text)
@@ -401,16 +228,9 @@ class CallTool(
     private val launcher: ActivityLauncher,
     private val contacts: ContactsDirectory,
     private val listener: ToolActivityListener,
-) : AssistantTool {
+) : PhoneAction {
     override val name = "call_contact"
 
-    override fun describe() = """
-        {"name":"call_contact",
-         "description":"Open the dialer to call a contact or number.",
-         "parameters":{"type":"object","properties":{
-           "recipient":{"type":"string","description":"Contact name or phone number."}},
-          "required":["recipient"]}}
-    """.trimIndent()
 
     override fun run(arguments: JSONObject): String {
         val recipient = arguments.optString("recipient").ifBlank { return error("missing recipient") }
@@ -436,20 +256,22 @@ private sealed interface Recipient {
 }
 
 /**
- * Turns what the model wrote into a phone number. Several matches go back to the model so it can
- * ask which one; guessing would message the wrong person.
+ * Turns a name as said into a phone number. Several matches are listed for the user to pick one;
+ * guessing would message the wrong person.
  */
 private fun resolveRecipient(recipient: String, contacts: ContactsDirectory): Recipient {
     if (ContactMatcher.looksLikeNumber(recipient)) return Recipient.Found(Contact(recipient, recipient))
     if (!contacts.hasPermission()) return Recipient.NoPermission
     val matches = contacts.find(recipient)
     return when (matches.size) {
-        0 -> Recipient.Unresolved(error("no contact matches '$recipient'"))
+        0 -> Recipient.Unresolved(
+            JSONObject().put("error", "no contact matches").put(NO_SUCH_CONTACT, recipient).toString(),
+        )
         1 -> Recipient.Found(matches.single())
         else -> Recipient.Unresolved(
             JSONObject()
                 .put("error", "several contacts match; ask the user which one")
-                .put("candidates", JSONArray(matches.take(MAX_CANDIDATES).map { it.name }))
+                .put(CANDIDATES, JSONArray(matches.take(MAX_CANDIDATES).map { it.name }))
                 .toString(),
         )
     }
@@ -465,18 +287,9 @@ class MapsTool(
     private val installed: InstalledApps,
     private val launcher: ActivityLauncher,
     private val listener: ToolActivityListener,
-) : AssistantTool {
+) : PhoneAction {
     override val name = "open_maps"
 
-    override fun describe() = """
-        {"name":"open_maps",
-         "description":"Show a place on the map or navigate to it.",
-         "parameters":{"type":"object","properties":{
-           "destination":{"type":"string"},
-           "navigate":{"type":"boolean","description":"default true"},
-           "mode":{"type":"string","description":"driving|walking|bicycling|transit"}},
-          "required":["destination"]}}
-    """.trimIndent()
 
     override fun run(arguments: JSONObject): String {
         val destination = arguments.optString("destination").ifBlank {
@@ -505,17 +318,9 @@ class MapsTool(
  * Shows search results inside a site's app, or in the browser when it has none. A link rather
  * than an app is what is opened, so whichever client the phone has for that site takes it.
  */
-class SiteSearchTool(private val launcher: ActivityLauncher, private val listener: ToolActivityListener) : AssistantTool {
+class SiteSearchTool(private val launcher: ActivityLauncher, private val listener: ToolActivityListener) : PhoneAction {
     override val name = "search_site"
 
-    override fun describe() = """
-        {"name":"search_site",
-         "description":"Show search results on a site, in its app if installed. Use web for anything else.",
-         "parameters":{"type":"object","properties":{
-           "site":{"type":"string","enum":["youtube","amazon","aliexpress","wikipedia","web"]},
-           "query":{"type":"string"}},
-          "required":["site","query"]}}
-    """.trimIndent()
 
     override fun run(arguments: JSONObject): String {
         val query = arguments.optString("query").ifBlank { return error("missing query") }
@@ -558,16 +363,9 @@ object SiteSearch {
  * Opens a web address, usually one a search returned. Only https: the model passing on a link
  * is the one case where an address comes from outside the user's own words.
  */
-class OpenLinkTool(private val launcher: ActivityLauncher, private val listener: ToolActivityListener) : AssistantTool {
+class OpenLinkTool(private val launcher: ActivityLauncher, private val listener: ToolActivityListener) : PhoneAction {
     override val name = "open_link"
 
-    override fun describe() = """
-        {"name":"open_link",
-         "description":"Open a web page, such as one found by web_search, in its app or the browser.",
-         "parameters":{"type":"object","properties":{
-           "url":{"type":"string","description":"https address"}},
-          "required":["url"]}}
-    """.trimIndent()
 
     override fun run(arguments: JSONObject): String {
         val url = arguments.optString("url").trim()

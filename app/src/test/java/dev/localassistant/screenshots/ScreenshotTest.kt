@@ -1,6 +1,7 @@
 package dev.localassistant.screenshots
 
 import android.content.Intent
+import android.provider.Settings
 import androidx.compose.runtime.Composable
 import com.github.takahirom.roborazzi.captureRoboImage
 import dev.localassistant.history.ConversationSummary
@@ -49,13 +50,16 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import dev.localassistant.ui.theme.AssistantIcons
 import dev.localassistant.ui.theme.AssistantTheme
 import dev.localassistant.voice.DictationState
 import dev.localassistant.voice.VoiceState
 import java.lang.reflect.Proxy
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
@@ -68,6 +72,12 @@ import org.robolectric.annotation.GraphicsMode
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [35], qualifiers = "es-w411dp-h914dp-xxhdpi")
 class ScreenshotTest {
+
+    /** An animation that never ends would keep the capture waiting for a quiet screen for ever. */
+    @Before
+    fun turnAnimationsOff() {
+        Settings.Global.putFloat(RuntimeEnvironment.getApplication().contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 0f)
+    }
 
     @Test fun panelEmpty() = capture("panel_empty") { PanelScreen(panel, noop<PanelActions>()) }
 
@@ -93,7 +103,7 @@ class ScreenshotTest {
     }
 
     @Test fun panelListening() = capture("panel_listening") {
-        PanelScreen(panel.copy(voice = VoiceState.Listening(level = 0.06f, hearingSpeech = true), screenAvailable = true), noop<PanelActions>())
+        PanelScreen(panel.copy(voice = VoiceState.Listening(level = 0.06f, hearingSpeech = true), screenAvailable = true), noop<PanelActions>(), level = { 0.06f })
     }
 
     @Test fun panelAction() = capture("panel_action") {
@@ -103,7 +113,7 @@ class ScreenshotTest {
                     UiMessage(Role.USER, "Escribe a Ana que llego en diez minutos"),
                     UiMessage(Role.ASSISTANT, "Te he preparado el mensaje para Ana. ¿Lo envío?"),
                 ),
-                pendingAction = PendingAction(ActionKind.MESSAGE, "Ana García: Llego en diez minutos", Intent()),
+                pendingAction = PendingAction(ActionKind.MESSAGE, "Llego en diez minutos · Ana García", Intent()),
             ),
             noop<PanelActions>(),
         )
@@ -143,6 +153,35 @@ class ScreenshotTest {
             noop<PanelActions>(),
         )
     }
+
+    @Test fun liveReady() = capture("live_ready") {
+        PanelScreen(panel.copy(conversationMode = true, screenAvailable = true, voice = VoiceState.Listening(0.05f, true)), noop<PanelActions>(), level = { 0.05f })
+    }
+
+    @Test fun liveReminder() = capture("live_reminder") {
+        PanelScreen(
+            panel.copy(
+                conversationMode = true,
+                voice = VoiceState.Listening(0f, false),
+                messages = listOf(
+                    UiMessage(Role.USER, "Que mañana me avises de regar las plantas"),
+                    UiMessage(Role.ASSISTANT, "¿Apunto esto?"),
+                ),
+                pendingAction = PendingAction(ActionKind.SCHEDULE, "Regar las plantas · mañana, viernes 25 de diciembre, a las 9:00"),
+            ),
+            noop<PanelActions>(),
+        )
+    }
+
+    @Test fun liveMuted() = capture("live_muted") {
+        PanelScreen(panel.copy(conversationMode = true, muted = true), noop<PanelActions>())
+    }
+
+    @Config(qualifiers = "+night")
+    @Test fun liveReadyDark() = liveReady()
+
+    @Config(qualifiers = "+night")
+    @Test fun liveReminderDark() = liveReminder()
 
     @Test fun panelTyping() = capture("panel_typing") {
         PanelScreen(panel, noop<PanelActions>(), startTyping = true)
@@ -299,9 +338,9 @@ class ScreenshotTest {
     private val panel = PanelUiState(
         engine = EngineState.Ready("gemma-4-E2B-it.litertlm", 1_800, "GPU"),
         suggestions = listOf(
-            Suggestion("Temporizador de 10 min", ""),
-            Suggestion("Alarma a las 7:30", ""),
-            Suggestion("Resume la pantalla", ""),
+            Suggestion("Temporizador de 10 min", "", AssistantIcons.Timer),
+            Suggestion("Alarma a las 7:30", "", AssistantIcons.Alarm),
+            Suggestion("Resume la pantalla", "", AssistantIcons.Smartphone),
             Suggestion("Sorpréndeme", ""),
         ),
     )

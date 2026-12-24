@@ -15,6 +15,11 @@ import org.json.JSONObject
 class WebSearchTool(private val listener: ToolActivityListener) : AssistantTool {
     override val name = "web_search"
 
+    /** Addresses the last search found, best first: the only pages that may be read or opened from it. */
+    @Volatile
+    var found: List<String> = emptyList()
+        private set
+
     override fun describe() = """
         {"name":"web_search",
          "description":"Search the web for current facts you cannot know. Returns short snippets.",
@@ -63,6 +68,7 @@ class WebSearchTool(private val listener: ToolActivityListener) : AssistantTool 
                     .put("snippet", PlainNumbers.of(clean(snippet))),
             )
         }
+        found = (0 until results.length()).map { results.getJSONObject(it).getString("url") }.filter { it.startsWith("https://") }
         return JSONObject().put("results", results).put("numbers", COPY_NUMBERS).toString()
     }
 

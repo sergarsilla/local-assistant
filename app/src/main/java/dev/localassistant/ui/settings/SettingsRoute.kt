@@ -69,6 +69,7 @@ fun SettingsRoute(
             override fun setMessagingApp(app: MessagingApp) = viewModel.setMessagingApp(app)
             override fun setCalendar(id: Long) = viewModel.setCalendar(id)
             override fun setListenOnOpen(value: Boolean) = viewModel.setListenOnOpen(value)
+            override fun setOpenInConversation(value: Boolean) = viewModel.setOpenInConversation(value)
             override fun setSpeakReplies(value: Boolean) = viewModel.setSpeakReplies(value)
             override fun setKeyboardListens(value: Boolean) = viewModel.setKeyboardListens(value)
             override fun downloadPack(pack: VoicePack) = withNotifications { viewModel.downloadPack(pack) }
