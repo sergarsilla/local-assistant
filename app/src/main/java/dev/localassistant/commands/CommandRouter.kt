@@ -1,5 +1,6 @@
 package dev.localassistant.commands
 
+import dev.localassistant.tools.ContactMatcher
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -45,6 +46,7 @@ class CommandRouter {
             ?: inApp(said, spanish)
             ?: siteSearch(said, spanish)
             ?: timer(said, spanish)
+            ?: cannotUndo(said, spanish)
             ?: reminder(said, spanish, now)
             ?: alarm(said, spanish, now)
             ?: navigate(said, spanish)
@@ -301,10 +303,42 @@ class CommandRouter {
     /** "me", "la atención", "him": the words after "call" or "tell" that are not a person. */
     private fun plausibleName(name: String): Boolean {
         val words = SpokenText.fold(name).split(' ')
+        // "Mi padre" is a person; "mi" alone before anything else is not.
+        if (words.size == 2 && words[0] in setOf("mi", "my") && words[1] in ContactMatcher.RELATIONS) return true
         return words.size <= MAX_NAME_WORDS && words.first() !in NOT_A_NAME
     }
 
+    /**
+     * No tool removes reminders, events or alarms yet. Left to the model, "quita el recordatorio y
+     * ponme una alarma" created a new event and set an alarm for the current minute.
+     */
+    private fun cannotUndo(said: Said, spanish: Boolean): Command? {
+        if (!UNDO_ENTRY.containsMatchIn(said.folded)) return null
+        return Command.Answer(
+            if (spanish) "Todavía no puedo borrar recordatorios, eventos ni alarmas: quítalo tú en la app de calendario o en el Reloj."
+            else "I can't remove reminders, events or alarms yet: remove it in your calendar app or the Clock.",
+        )
+    }
+
     private fun clock(said: Said, spanish: Boolean, now: LocalDateTime): Command? = when {
+        // The model said 11 November 2026 was a Sunday; it was a Wednesday. The calendar knows.
+        WEEKDAY_QUESTION.containsMatchIn(said.folded) && Reminder.exactDate(said.digits, now.toLocalDate()) != null -> {
+            val date = Reminder.exactDate(said.digits, now.toLocalDate())!!
+            val today = now.toLocalDate()
+            val locale = if (spanish) Locale("es", "ES") else Locale.ENGLISH
+            val day = date.format(DateTimeFormatter.ofPattern(if (spanish) "d 'de' MMMM 'de' yyyy" else "MMMM d, yyyy", locale))
+            val weekday = date.format(DateTimeFormatter.ofPattern("EEEE", locale))
+            Command.Answer(
+                when {
+                    spanish && date < today -> "El $day fue $weekday."
+                    spanish && date == today -> "Hoy, $day, es $weekday."
+                    spanish -> "El $day será $weekday."
+                    date < today -> "$day was a $weekday."
+                    date == today -> "Today, $day, is $weekday."
+                    else -> "$day will be a $weekday."
+                },
+            )
+        }
         TIME_QUESTION.containsMatchIn(said.folded) -> {
             val time = now.format(DateTimeFormatter.ofPattern("H:mm"))
             Command.Answer(if (spanish) (if (now.hour == 1) "Es la $time." else "Son las $time.") else "It's $time.")
@@ -481,13 +515,21 @@ class CommandRouter {
                 """(?: de whatsapp| del whatsapp)?(?: de| del)? (.+?)(?: de whatsapp| en whatsapp| por whatsapp)?""" +
                 """ (?:(?:que|si) (.+)|((?:donde|cuando|como|quien|cuanto|cuantos|a que|por que|que)\b.*))$""",
         )
+        val UNDO_ENTRY = Regex(
+            """^(?:quita(?:me)?|borra(?:me)?|elimina(?:me)?|cancela(?:me)?|anula|desactiva|remove|delete|cancel|turn off)\b""" +
+                """.*\b(?:recordatorios?|eventos?|alarmas?|citas?|reminders?|events?|alarms?)\b""",
+        )
+        val WEEKDAY_QUESTION = Regex(
+            """\bque dia (?:de la semana )?(?:fue|es|era|sera|cae|cayo|caera)\b|""" +
+                """\b(?:what day (?:of the week )?(?:was|is|will be)|which day (?:was|is))\b""",
+        )
         val VIA_APP = Regex(""",? (?:en|por|por el|via) (whatsapp|wasap|guasap|sms|mensaje)$""")
         val MESSAGES = listOf(
             Regex(
                 """^(?:envia(?:le)?|manda(?:le)?|escribe(?:le)?|pon(?:le)?) (?:un |una )?(?:mensaje|sms|whatsapp|wasap|guasap|texto) """ +
                     """(?:a |al |para )(.+?)(?: diciendo(?:le)? que | diciendo(?:le)? | que diga | que ponga | con el texto |: |, )(.+)$""",
             ),
-            Regex("""^(?:dile|escribe(?:le)?) (?:a |al )(.+?) que (.+)$"""),
+            Regex("""^(?:dile|escribe(?:le)?|contesta(?:le)?|responde(?:le)?) (?:a |al )(.+?) que (.+)$"""),
             Regex(
                 """^(?:send|write)(?: an?)? (?:message|text|sms|whatsapp)(?: message)? to (.+?)""" +
                     """(?: saying that | saying | that says |: |, )(.+)$""",
