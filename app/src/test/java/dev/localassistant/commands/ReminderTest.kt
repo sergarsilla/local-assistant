@@ -92,6 +92,34 @@ class ReminderTest {
     }
 
     @Test
+    fun `phrasings heard from speech`() {
+        assertEquals(
+            Triple("2026-12-08", "17:30", "Dentista"),
+            reminder("Ponemos un recordatorio mañana a las cinco y media de la tarde, eh, de dentista."),
+        )
+        val reply = router.match("Contesta a mi hermano que ok en Wasap", true, now) as Command.Action
+        assertEquals("send_message", reply.tool)
+        assertEquals("mi hermano", reply.arguments["recipient"])
+        assertEquals("Ok", reply.arguments["text"])
+        assertEquals("whatsapp", reply.arguments["app"])
+    }
+
+    @Test
+    fun `weekday of a date comes from the calendar`() {
+        assertEquals(Command.Answer("El 11 de noviembre de 2026 fue miércoles."), router.match("qué día de la semana fue el 11 de noviembre", true, now))
+        assertEquals(
+            Command.Answer("El 25 de diciembre de 2026 será viernes."),
+            router.match("¿qué día cae el veinticinco de diciembre?", true, now),
+        )
+    }
+
+    @Test
+    fun `removing a reminder or alarm is refused, never turned into a new one`() {
+        assertTrue(router.match("quita el recordatorio del fontanero y ponme una alarma", true, now) is Command.Answer)
+        assertTrue(router.match("borra la alarma de las 7", true, now) is Command.Answer)
+    }
+
+    @Test
     fun `not reminders`() {
         val inMinutes = router.match("recuérdame en 10 minutos sacar la ropa", true, now) as Command.Action
         assertEquals("set_timer", inMinutes.tool)
