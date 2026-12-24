@@ -6,6 +6,7 @@ import android.media.AudioFormat
 import android.media.AudioTrack
 import android.util.Log
 import dev.localassistant.AssistantRuntime
+import kotlin.math.sqrt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -64,6 +65,11 @@ class Speaker(
      * assistant's own voice threw away whatever the user said in it.
      */
     val audible: StateFlow<Boolean> = _audible.asStateFlow()
+
+    private val _level = MutableStateFlow(0f)
+
+    /** How loud the voice is right now, on the scale of the microphone's own level. */
+    val level: StateFlow<Float> = _level.asStateFlow()
 
     /** Everything said in the current reply, used to tell real speech from the assistant's echo. */
     @Volatile
@@ -195,6 +201,7 @@ class Speaker(
             playInto(out, audio, sampleRate)
         } finally {
             _audible.value = false
+            _level.value = 0f
         }
         val audioMs = frames * 1000L / sampleRate
         Log.i(TAG, "Spoke ${audioMs}ms of audio")
@@ -212,7 +219,9 @@ class Speaker(
             }
             var offset = 0
             while (offset < samples.size && currentCoroutineContext().isActive) {
-                val written = out.write(samples, offset, samples.size - offset, AudioTrack.WRITE_BLOCKING)
+                val slice = minOf(samples.size - offset, sampleRate / LEVELS_PER_SECOND)
+                _level.value = loudness(samples, offset, slice)
+                val written = out.write(samples, offset, slice, AudioTrack.WRITE_BLOCKING)
                 if (written <= 0) break
                 offset += written
             }
@@ -225,6 +234,13 @@ class Speaker(
             delay(DRAIN_POLL_MS)
         }
         return frames
+    }
+
+    /** Synthesised speech is far louder than speech reaching a microphone, so it is brought down to it. */
+    private fun loudness(samples: FloatArray, from: Int, count: Int): Float {
+        var sum = 0f
+        for (i in from until from + count) sum += samples[i] * samples[i]
+        return sqrt(sum / count) * VOICE_TO_MIC
     }
 
     private fun trackFor(sampleRate: Int): AudioTrack {
@@ -264,6 +280,8 @@ class Speaker(
 
     private companion object {
         const val TAG = "Speaker"
+        const val LEVELS_PER_SECOND = 25
+        const val VOICE_TO_MIC = 0.6f
         const val DRAIN_POLL_MS = 50L
 
         // A sentence ends at . ! ? : ; or a newline followed by whitespace, not inside numbers like 3.5.

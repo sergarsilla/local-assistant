@@ -65,6 +65,7 @@ interface SettingsActions {
     fun setCalendar(id: Long)
     fun requestCalendar()
     fun setListenOnOpen(value: Boolean)
+    fun setOpenInConversation(value: Boolean)
     fun setSpeakReplies(value: Boolean)
     fun setKeyboardListens(value: Boolean)
     fun downloadPack(pack: VoicePack)
@@ -161,6 +162,12 @@ private fun VoiceCard(state: SettingsUiState, actions: SettingsActions) {
             title = stringResource(R.string.voice_speak_replies),
             checked = state.voice?.speakReplies == true,
             onCheckedChange = actions::setSpeakReplies,
+            icon = AssistantIcons.VolumeUp,
+        )
+        SwitchRow(
+            title = stringResource(R.string.voice_open_in_conversation),
+            checked = state.voice?.openInConversation == true,
+            onCheckedChange = actions::setOpenInConversation,
             icon = AssistantIcons.VolumeUp,
         )
         CardSubheader(stringResource(R.string.settings_recognition))

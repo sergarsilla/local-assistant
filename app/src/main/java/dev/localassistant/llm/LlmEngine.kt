@@ -43,6 +43,9 @@ sealed interface GenerationEvent {
     data object ToolRan : GenerationEvent
 }
 
+/** Instructions for reading one sentence, and the JSON schema the answer has to follow. */
+data class Form(val instructions: String, val schema: String)
+
 /** A loaded model. Implementations are not thread-safe: one generation at a time. */
 interface LlmEngine : AutoCloseable {
     /** Models in formats without tool support answer from their own knowledge only. */
@@ -63,6 +66,12 @@ interface LlmEngine : AutoCloseable {
 
     /** How full the context window was after the last reply, from 0 to 1; null when unknown. */
     fun contextFill(): Float? = null
+
+    /** Gets [form] ready to be filled, so [fill] only has to read what the user said. */
+    suspend fun prepareForm(form: Form) = Unit
+
+    /** The JSON [form] filled in from [text], or null when the model could not. Leaves the conversation alone. */
+    suspend fun fill(form: Form, text: String): String?
 
     /** Streams the reply to the last user message; cancelling the collector stops generation. */
     fun generate(

@@ -23,7 +23,7 @@ class ToolTest(private val context: Context, private val report: (String) -> Uni
         val start = SystemClock.elapsedRealtime()
         var seenTool: String? = null
         if (preload) {
-            AssistantRuntime.engine.preload(chat::preface)
+            AssistantRuntime.engine.preload(ChatSession.FORM, chat::preface)
             // Lets the preload take the engine first, so the question queues behind it.
             SystemClock.sleep(300)
         }

@@ -41,6 +41,7 @@ class LlamaCppEngine private constructor(
                 handle,
                 messagesJson(messages + ChatMessage(Role.USER, ".")),
                 toolsJson(tools),
+                "",
                 TEMPERATURE,
                 0,
                 object : NativeCallback {
@@ -52,6 +53,22 @@ class LlamaCppEngine private constructor(
             )
             Log.i(TAG, "Prepared ${stats[0]} prompt tokens in ${System.currentTimeMillis() - started}ms (status $status)")
         }
+    }
+
+    override suspend fun fill(form: Form, text: String): String? = withContext(Dispatchers.IO) {
+        check(handle != 0L) { "Engine is closed" }
+        val filled = StringBuilder()
+        val callback = object : NativeCallback {
+            override fun onBytes(bytes: ByteArray): Boolean {
+                filled.append(String(bytes, Charsets.UTF_8))
+                return true
+            }
+
+            override fun onToolCall(name: String, arguments: String) = Unit
+        }
+        val messages = listOf(ChatMessage(Role.SYSTEM, form.instructions), ChatMessage(Role.USER, text))
+        val status = nativeGenerate(handle, messagesJson(messages), "[]", form.schema, 0f, MAX_FORM_TOKENS, callback, LongArray(5))
+        filled.toString().takeIf { status == STATUS_OK }
     }
 
     override fun generate(
@@ -75,6 +92,7 @@ class LlamaCppEngine private constructor(
             handle,
             messagesJson(messages),
             toolsJson(tools),
+            "",
             TEMPERATURE,
             maxTokens,
             callback,
@@ -152,6 +170,7 @@ class LlamaCppEngine private constructor(
     companion object {
         private const val TAG = "LlamaCppEngine"
         private const val TEMPERATURE = 0.7f
+        private const val MAX_FORM_TOKENS = 160
         private const val STATUS_OK = 0
         private const val STATUS_CONTEXT_OVERFLOW = 1
         private const val STATUS_TOOL_CALLS = 3
@@ -176,6 +195,7 @@ class LlamaCppEngine private constructor(
             handle: Long,
             messagesJson: String,
             toolsJson: String,
+            schemaJson: String,
             temperature: Float,
             maxTokens: Int,
             callback: Any,

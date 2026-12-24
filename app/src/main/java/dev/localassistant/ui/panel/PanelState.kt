@@ -1,5 +1,6 @@
 package dev.localassistant.ui.panel
 
+import androidx.compose.ui.graphics.vector.ImageVector
 import dev.localassistant.llm.ChatError
 import dev.localassistant.llm.ContextState
 import dev.localassistant.llm.EngineState
@@ -7,6 +8,7 @@ import dev.localassistant.llm.UiMessage
 import dev.localassistant.tools.PendingAction
 import dev.localassistant.tools.ToolActivity
 import dev.localassistant.ui.components.VoiceMode
+import dev.localassistant.ui.theme.AssistantIcons
 import dev.localassistant.voice.VoiceState
 
 /** Everything the assistant panel shows, as one immutable snapshot. */
@@ -19,6 +21,8 @@ data class PanelUiState(
     val voice: VoiceState = VoiceState.Idle,
     val speaking: Boolean = false,
     val conversationMode: Boolean = false,
+    /** The conversation goes on with the microphone closed. */
+    val muted: Boolean = false,
     val toolActivity: ToolActivity? = null,
     val pendingAction: PendingAction? = null,
     val screenAvailable: Boolean = false,
@@ -29,7 +33,7 @@ data class PanelUiState(
     val isEmpty: Boolean get() = messages.isEmpty() && error == null
     val listening: Boolean get() = voice is VoiceState.Listening || voice is VoiceState.Preparing
 
-    /** The one state the voice button shows, out of flags that can be true at the same time. */
+    /** The one state the light and the caption show, out of flags that can be true at the same time. */
     val voiceMode: VoiceMode get() = when {
         // In conversation mode the microphone stays open while the reply plays, so speaking wins.
         speaking -> VoiceMode.SPEAKING
@@ -40,7 +44,7 @@ data class PanelUiState(
 }
 
 /** A tap-to-ask example shown on an empty panel; [prompt] is what gets sent. */
-data class Suggestion(val label: String, val prompt: String)
+data class Suggestion(val label: String, val prompt: String, val icon: ImageVector = AssistantIcons.Sparkle)
 
 /** What the user can do in the panel. */
 interface PanelActions {
@@ -49,6 +53,7 @@ interface PanelActions {
     fun stopGenerating()
     fun stopSpeaking()
     fun toggleConversationMode()
+    fun toggleMute()
     fun toggleScreen()
     fun switchLanguage()
     fun newConversation()

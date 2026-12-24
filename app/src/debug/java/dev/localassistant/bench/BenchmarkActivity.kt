@@ -37,6 +37,7 @@ import kotlinx.coroutines.runBlocking
  *   --ez miccal true [--ei seconds N]             compares capture paths on the same spoken phrase
  *   --ez convtest true                            runs one spoken reply through the conversation loop
  *   --es toolask "question"                       asks with tools enabled and reports tool usage
+ *   --es dialogue <base64 lines>                 holds a conversation, see [DialogueTest]
  *   --es tool <name> [--es args '{"a":1}']        runs one tool directly, bypassing the model
  *   --ez contexttest true                         fills a conversation past the context window
  *   --ez historytest true                         checks that deleting a conversation wipes its text
@@ -80,11 +81,21 @@ class BenchmarkActivity : Activity() {
         }
         intent.getStringExtra("tool")?.let { toolName ->
             val arguments = intent.getStringExtra("args") ?: "{}"
-            val tool = AssistantRuntime.tools.available().firstOrNull { it.name == toolName }
+            val tool = AssistantRuntime.tools.let { tools -> tools.action(toolName) ?: tools.forModel().firstOrNull { it.name == toolName } }
                 ?: return finishWith("unknown tool $toolName")
             thread(name = "tool") {
                 runCatching { report("TOOLRUN $toolName -> ${tool.run(org.json.JSONObject(arguments))}") }
                     .onFailure { report("FAILED tool $toolName: $it") }
+                report("DONE")
+                runOnUiThread { finish() }
+            }
+            return
+        }
+        intent.getStringExtra("dialogue")?.let { encoded ->
+            val lines = String(android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)).lines().filter { it.isNotBlank() }
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            thread(name = "dialogue") {
+                runCatching { DialogueTest(::report).run(lines) }.onFailure { report("FAILED dialogue: $it") }
                 report("DONE")
                 runOnUiThread { finish() }
             }

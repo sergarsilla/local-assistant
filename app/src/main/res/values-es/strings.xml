@@ -49,16 +49,14 @@
     <string name="step_enable">Activar</string>
 
     <!-- Assistant panel -->
-    <string name="panel_hint">Pregunta algo…</string>
+    <string name="panel_hint">Pregunta o pide algo</string>
     <string name="panel_send">Enviar</string>
     <string name="panel_stop">Parar</string>
     <string name="panel_close">Cerrar</string>
     <string name="panel_copy">Copiar</string>
     <string name="panel_new_conversation">Nueva conversación</string>
     <string name="panel_greeting">¿En qué te ayudo?</string>
-    <string name="panel_greeting_body">Haz una pregunta, pide una acción o toca el micrófono.</string>
     <string name="panel_loading_model">Cargando %1$s…</string>
-    <string name="panel_model_ready">%1$s · %2$s</string>
     <string name="panel_model_failed">No se pudo cargar %1$s</string>
     <string name="panel_no_model_short">Sin modelo</string>
     <string name="panel_no_model">Aún no hay ningún modelo instalado.</string>
@@ -70,11 +68,8 @@
     <string name="panel_context_too_long">Ese mensaje es demasiado largo para el modelo. Prueba con uno más corto.</string>
     <string name="panel_tool_web_search">Buscando en internet: %1$s</string>
     <string name="panel_tool_read_web_page">Leyendo %1$s</string>
-    <string name="panel_tool_timer">Poniendo un temporizador: %1$s</string>
-    <string name="panel_tool_alarm">Poniendo una alarma: %1$s</string>
     <string name="panel_tool_open_app">Abriendo %1$s</string>
     <string name="panel_tool_maps">Abriendo el mapa: %1$s</string>
-    <string name="panel_tool_calendar">Preparando el evento: %1$s</string>
     <string name="panel_tool_message">Preparando un mensaje para %1$s</string>
     <string name="panel_tool_call">Llamando a %1$s</string>
     <string name="panel_action_message_title">¿Envío este mensaje?</string>
@@ -82,14 +77,13 @@
     <string name="panel_action_confirm">Confirmar</string>
     <string name="panel_action_discard">Descartar</string>
     <string name="panel_use_screen">Pantalla</string>
-    <string name="panel_conversation">Modo conversación</string>
-    <string name="panel_conversation_on">Modo conversación: habla cuando quieras; toca para interrumpir la respuesta.</string>
+    <string name="panel_conversation">Conversación en directo</string>
     <string name="panel_listen">Hablar</string>
     <string name="panel_stop_listening">Dejar de escuchar</string>
     <string name="panel_listening">Escuchando…</string>
     <string name="panel_hearing">Te oigo…</string>
     <string name="panel_transcribing">Transcribiendo…</string>
-    <string name="panel_speaking">Hablando · toca para interrumpir</string>
+    <string name="panel_speaking">Hablando…</string>
     <string name="panel_interrupt">Interrumpir</string>
     <string name="panel_thinking">Pensando…</string>
     <string name="panel_tap_to_talk">Toca para hablar</string>
@@ -189,6 +183,7 @@
     <string name="settings_microphone">Micrófono</string>
     <string name="voice_mic_granted">Permitido. Solo se usa mientras le hablas.</string>
     <string name="settings_microphone_off">Hace falta para hablar con el asistente y para dictar.</string>
+    <string name="voice_open_in_conversation">Abrir directamente en conversación</string>
     <string name="voice_speak_replies">Responder en voz alta si pregunto hablando</string>
     <string name="settings_recognition">Reconocimiento de voz</string>
     <string name="voice_voices_es">Voces en español</string>
@@ -303,4 +298,15 @@
     <string name="panel_action_delete_title">¿Lo borro?</string>
     <string name="panel_action_confirm_title">¿Lo confirmo?</string>
     <string name="panel_action_pay_title">¿Lo pago?</string>
+    <string name="panel_action_schedule_title">¿Lo hago?</string>
+    <string name="panel_action_open_title">¿Lo abro?</string>
+    <string name="action_done">Hecho</string>
+    <string name="action_not_done">No se ha podido hacer. Compruébalo en la app.</string>
+    <string name="live_muted">Micrófono apagado</string>
+    <string name="live_ready">Dime, te escucho</string>
+    <string name="live_mute">Silenciar</string>
+    <string name="live_unmute">Activar</string>
+    <string name="live_type">Escribir</string>
+    <string name="live_end">Terminar</string>
+    <string name="live_interrupt">Toca en cualquier sitio para interrumpir</string>
 </resources>

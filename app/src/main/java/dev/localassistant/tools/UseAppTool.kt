@@ -22,19 +22,9 @@ class UseAppTool(
     private val aside: PanelAside,
     private val actions: ActionQueue,
     private val listener: ToolActivityListener,
-) : AssistantTool {
+) : PhoneAction {
     override val name = "use_app"
 
-    override fun describe() = """
-        {"name":"use_app",
-         "description":"Do one step in an app for the user: tap a button or item by the words shown on it, type text into a field, scroll, or go back. Returns what the app shows next, so call it again for the next step. Sending, deleting or paying waits for the user to confirm.",
-         "parameters":{"type":"object","properties":{
-           "action":{"type":"string","enum":["tap","type","scroll_down","scroll_up","back"]},
-           "target":{"type":"string","description":"Words shown on the button, item or field."},
-           "text":{"type":"string","description":"Text to type."},
-           "app":{"type":"string","description":"App to open first, if it is not already on screen."}},
-          "required":["action"]}}
-    """.trimIndent()
 
     override fun run(arguments: JSONObject): String {
         val reader = AppReaderService.instance
@@ -70,7 +60,7 @@ class UseAppTool(
             val app = labelOf(pkg) ?: target?.second ?: pkg
             if (step is AppStep.Tap) {
                 val label = control.labelOf(step.target)
-                    ?: return@during notFound(control, step.target)
+                    ?: return@during notFound(step.target)
                 Consequence.of(label)?.let { kind -> return@during propose(kind, label, app, pkg, step) }
             }
             when (val outcome = control.run(step)) {
@@ -89,7 +79,7 @@ class UseAppTool(
                         .put(RESOLVED, app)
                         .toString()
                 }
-                is StepOutcome.NotFound -> notFound(control, outcome.what)
+                is StepOutcome.NotFound -> notFound(outcome.what)
                 is StepOutcome.Refused -> error(outcome.why)
             }
         }
@@ -113,14 +103,14 @@ class UseAppTool(
                 },
                 detail = "«$label» · $app",
                 perform = perform@{
-                    val reader = AppReaderService.instance ?: return@perform
+                    val reader = AppReaderService.instance ?: return@perform false
                     val control = AppControl(reader, own)
                     // Only the app the user approved, in case another came to the front meanwhile.
                     if (poll(SETTLE_MS) { control.topPackage()?.takeIf { it == pkg } } == null) {
                         Log.w(TAG, "Confirmed step skipped: its app is no longer on screen")
-                        return@perform
+                        return@perform false
                     }
-                    control.run(step)
+                    control.run(step) is StepOutcome.Done
                 },
             ),
         )
@@ -130,16 +120,7 @@ class UseAppTool(
             .toString()
     }
 
-    // The screen may be in another language than the user's words, so the model gets the labels
-    // to choose from and is told to try again rather than answer.
-    private fun notFound(control: AppControl, what: String) = JSONObject()
-        .put(
-            "error",
-            "nothing on screen is labelled \"$what\". Call use_app again with the label below that means " +
-                "the same, written exactly as shown; do not answer yet",
-        )
-        .put("labels", org.json.JSONArray(control.tappableLabels()))
-        .toString()
+    private fun notFound(what: String) = JSONObject().put("error", "not on screen").put(NOT_ON_SCREEN, what).toString()
 
     private fun stepOf(arguments: JSONObject): AppStep? {
         val target = arguments.optString("target").trim()
@@ -174,3 +155,6 @@ class UseAppTool(
         const val MAX_SCREEN = 2_500
     }
 }
+
+/** Set in a use_app error when nothing on screen carries those words. */
+const val NOT_ON_SCREEN = "not_on_screen"

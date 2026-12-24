@@ -17,7 +17,7 @@ class WhatsAppChat(private val context: Context, private val launcher: ActivityL
 
     sealed interface Outcome {
         /** The text is in the chat's box; [send] presses Send once the user agrees. */
-        data class Ready(val chat: String, val send: () -> Unit, val clear: () -> Unit) : Outcome
+        data class Ready(val chat: String, val send: () -> Boolean, val clear: () -> Unit) : Outcome
         data class Failed(val why: String, val missingChat: String? = null, val notOnWhatsApp: String? = null) : Outcome
     }
 
@@ -52,14 +52,18 @@ class WhatsAppChat(private val context: Context, private val launcher: ActivityL
         SystemClock.sleep(TYPE_SETTLE_MS)
         val sendLabel = SEND_LABELS.firstNotNullOfOrNull { control.labelOf(it) }
             ?: return Outcome.Failed("WhatsApp shows no Send button")
-        fun inWhatsApp(step: AppStep) {
-            val again = AppReaderService.instance?.let { AppControl(it, context.packageName) } ?: return
+        fun inWhatsApp(step: AppStep): Boolean {
+            val again = AppReaderService.instance?.let { AppControl(it, context.packageName) } ?: return false
             // Only in WhatsApp, in case something else came to the front meanwhile.
-            if (poll(OPEN_TIMEOUT_MS) { again.topPackage()?.takeIf { it == WHATSAPP_PACKAGE } } != null) again.run(step)
+            poll(OPEN_TIMEOUT_MS) { again.topPackage()?.takeIf { it == WHATSAPP_PACKAGE } } ?: return false
+            return again.run(step) is StepOutcome.Done
         }
         return Outcome.Ready(
             chat = shown,
-            send = { inWhatsApp(AppStep.Tap(sendLabel)) },
+            send = {
+                // Once it has gone the box is empty and the Send button gives way to the microphone.
+                inWhatsApp(AppStep.Tap(sendLabel)) && poll(SENT_TIMEOUT_MS) { true.takeIf { control.labelOf(sendLabel) == null } } == true
+            },
             // Discarded, the text would stay in the chat as a draft.
             clear = { inWhatsApp(AppStep.Type("", null)) },
         )
@@ -77,6 +81,7 @@ class WhatsAppChat(private val context: Context, private val launcher: ActivityL
     private companion object {
         const val SETTLE_MS = 1_000L
         const val TYPE_SETTLE_MS = 500L
+        const val SENT_TIMEOUT_MS = 4_000L
         val SEARCH_LABELS = listOf("Buscar", "Search", "Preguntar a Meta AI o buscar", "Ask Meta AI or Search")
         val SEND_LABELS = listOf("Enviar", "Send")
         val NOT_A_CHAT = Regex("(?i)no est[aá] en WhatsApp|is not on WhatsApp|invitaci[oó]n|invitation|invite")

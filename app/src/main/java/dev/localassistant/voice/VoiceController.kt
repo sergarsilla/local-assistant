@@ -3,6 +3,7 @@ package dev.localassistant.voice
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.SystemClock
 import android.util.Log
 import dev.localassistant.llm.ChatSession
 import dev.localassistant.llm.ReplyListener
@@ -50,6 +51,11 @@ class VoiceController(
 
     /** True while the assistant keeps the microphone open between turns, like a phone call. */
     val conversation: StateFlow<Boolean> = _conversation.asStateFlow()
+
+    private val _muted = MutableStateFlow(false)
+
+    /** True while a conversation goes on with the microphone really closed. */
+    val muted: StateFlow<Boolean> = _muted.asStateFlow()
 
     val language: String get() = settings.state.value.language
 
@@ -129,10 +135,8 @@ class VoiceController(
         listenJob?.invokeOnCompletion { focus.release() }
     }
 
-    /** The user's own choice, so the panel opens the same way next time. */
     fun toggleConversation() {
         val on = !_conversation.value
-        settings.update { it.copy(conversationMode = on) }
         if (on) startConversation() else stopConversation()
     }
 
@@ -145,14 +149,21 @@ class VoiceController(
         val pack = readyPack() ?: return
         stopListening()
         _conversation.value = true
+        _muted.value = false
         val prefs = settings.state.value
+        val gate = ConversationGate(prefs.language).apply { turnEnded(SystemClock.elapsedRealtime()) }
         listenJob = scope.launch {
             try {
                 holder.preload(pack)
                 // When the voice stops, whatever the microphone was recording is the assistant's
                 // own voice, so that audio is thrown away before listening for the next turn.
                 launch {
-                    speaker.audible.collect { audible -> if (!audible) captureReset.request() }
+                    speaker.audible.collect { audible ->
+                        if (!audible) {
+                            captureReset.request()
+                            gate.turnEnded(SystemClock.elapsedRealtime())
+                        }
+                    }
                 }
                 // The call path would cancel the echo, but it also cuts everything above 4 kHz and
                 // ramps its gain slowly, which wrecks recognition. Wideband capture wins; the reply
@@ -164,7 +175,7 @@ class VoiceController(
                         }
                         ListenEvent.SpeechStarted ->
                             if (!speaker.audible.value) _state.value = VoiceState.Listening(0f, hearingSpeech = true)
-                        is ListenEvent.Utterance -> handle(event, pack, prefs)
+                        is ListenEvent.Utterance -> handle(event, pack, prefs, gate)
                         ListenEvent.NoSpeech -> Log.i(TAG, "Conversation ended after a long silence")
                     }
                 }
@@ -172,12 +183,23 @@ class VoiceController(
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 Log.w(TAG, "Conversation failed", e)
             } finally {
+                // Only when it ended by itself: stopped, muted or restarted, someone else is in charge.
+                if (listenJob !== coroutineContext[Job]) return@launch
                 _conversation.value = false
                 if (_state.value !is VoiceState.NeedsPermission && _state.value !is VoiceState.NeedsModel) {
                     _state.value = VoiceState.Idle
                 }
             }
         }
+    }
+
+    /** Closes the microphone without ending the conversation, or opens it again. */
+    fun toggleMute() {
+        if (!_conversation.value) return
+        if (_muted.value) return startConversation()
+        listenJob.also { listenJob = null }?.cancel()
+        _muted.value = true
+        _state.value = VoiceState.Idle
     }
 
     fun stopConversation() {
@@ -189,7 +211,11 @@ class VoiceController(
     /** Sends a typed question but answers it out loud, as if it had been spoken. */
     fun ask(text: String) = chat.send(text, spokenReplyListener())
 
-    private suspend fun handle(utterance: ListenEvent.Utterance, pack: VoicePack, prefs: VoicePreferences) {
+    /** Reports on a confirmed card out loud when the conversation is being held out loud. */
+    fun replyListenerForCard(): ReplyListener? = if (_conversation.value) spokenReplyListener() else null
+
+    private suspend fun handle(utterance: ListenEvent.Utterance, pack: VoicePack, prefs: VoicePreferences, gate: ConversationGate) {
+        val startedAt = SystemClock.elapsedRealtime() - utterance.samples.size / 16 - Microphone.END_SILENCE_MS
         // Only audio recorded while the voice was coming out is its echo; what the user says while
         // the answer is still being worked out is a correction or an addition, and is sent on.
         if (speaker.audible.value) {
@@ -210,6 +236,19 @@ class VoiceController(
             if (text.isNotBlank()) Log.i(TAG, "Discarded as echo of the reply")
             _state.value = VoiceState.Listening(0f, hearingSpeech = false)
             return
+        }
+        when (gate.judge(text, startedAt)) {
+            ConversationGate.Verdict.ACCEPT -> Unit
+            ConversationGate.Verdict.IGNORE -> {
+                Log.i(TAG, "Ignored: not said to the assistant")
+                _state.value = VoiceState.Listening(0f, hearingSpeech = false)
+                return
+            }
+            ConversationGate.Verdict.CLOSE -> {
+                Log.i(TAG, "Conversation closed: only background talk")
+                stopListening()
+                return
+            }
         }
         speaker.stop()
         // send() stops the answer in progress and waits for it, so the new question is never lost.
@@ -240,6 +279,7 @@ class VoiceController(
         listenJob?.cancel()
         listenJob = null
         _conversation.value = false
+        _muted.value = false
         _state.value = VoiceState.Idle
     }
 

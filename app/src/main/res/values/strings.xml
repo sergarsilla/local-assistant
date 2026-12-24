@@ -49,16 +49,14 @@
     <string name="step_enable">Enable</string>
 
     <!-- Assistant panel -->
-    <string name="panel_hint">Ask something…</string>
+    <string name="panel_hint">Ask or request anything</string>
     <string name="panel_send">Send</string>
     <string name="panel_stop">Stop</string>
     <string name="panel_close">Close</string>
     <string name="panel_copy">Copy</string>
     <string name="panel_new_conversation">New conversation</string>
     <string name="panel_greeting">How can I help?</string>
-    <string name="panel_greeting_body">Ask a question, ask for an action, or tap the microphone.</string>
     <string name="panel_loading_model">Loading %1$s…</string>
-    <string name="panel_model_ready">%1$s · %2$s</string>
     <string name="panel_model_failed">%1$s could not load</string>
     <string name="panel_no_model_short">No model</string>
     <string name="panel_no_model">No model installed yet.</string>
@@ -70,11 +68,8 @@
     <string name="panel_context_too_long">That message is too long for the model. Try a shorter one.</string>
     <string name="panel_tool_web_search">Searching the web: %1$s</string>
     <string name="panel_tool_read_web_page">Reading %1$s</string>
-    <string name="panel_tool_timer">Setting a timer: %1$s</string>
-    <string name="panel_tool_alarm">Setting an alarm: %1$s</string>
     <string name="panel_tool_open_app">Opening %1$s</string>
     <string name="panel_tool_maps">Opening the map: %1$s</string>
-    <string name="panel_tool_calendar">Preparing the event: %1$s</string>
     <string name="panel_tool_message">Preparing a message to %1$s</string>
     <string name="panel_tool_call">Calling %1$s</string>
     <string name="panel_action_message_title">Send this message?</string>
@@ -82,14 +77,13 @@
     <string name="panel_action_confirm">Confirm</string>
     <string name="panel_action_discard">Discard</string>
     <string name="panel_use_screen">Screen</string>
-    <string name="panel_conversation">Conversation mode</string>
-    <string name="panel_conversation_on">Conversation mode: just talk; tap to interrupt the reply.</string>
+    <string name="panel_conversation">Live conversation</string>
     <string name="panel_listen">Speak</string>
     <string name="panel_stop_listening">Stop listening</string>
     <string name="panel_listening">Listening…</string>
     <string name="panel_hearing">I can hear you…</string>
     <string name="panel_transcribing">Transcribing…</string>
-    <string name="panel_speaking">Speaking · tap to interrupt</string>
+    <string name="panel_speaking">Speaking…</string>
     <string name="panel_interrupt">Interrupt</string>
     <string name="panel_thinking">Thinking…</string>
     <string name="panel_tap_to_talk">Tap to talk</string>
@@ -189,6 +183,7 @@
     <string name="settings_microphone">Microphone</string>
     <string name="voice_mic_granted">Allowed. Only used while you talk to it.</string>
     <string name="settings_microphone_off">Needed to talk to the assistant and to dictate.</string>
+    <string name="voice_open_in_conversation">Open in live conversation</string>
     <string name="voice_speak_replies">Speak replies to spoken questions</string>
     <string name="settings_recognition">Speech recognition</string>
     <string name="voice_voices_es">Spanish voices</string>
@@ -303,4 +298,15 @@
     <string name="panel_action_delete_title">Delete this?</string>
     <string name="panel_action_confirm_title">Confirm this?</string>
     <string name="panel_action_pay_title">Pay for this?</string>
+    <string name="panel_action_schedule_title">Shall I do this?</string>
+    <string name="panel_action_open_title">Shall I open it?</string>
+    <string name="action_done">Done</string>
+    <string name="action_not_done">It could not be done. Check it in the app.</string>
+    <string name="live_muted">Microphone off</string>
+    <string name="live_ready">Go ahead, I\'m listening</string>
+    <string name="live_mute">Mute</string>
+    <string name="live_unmute">Unmute</string>
+    <string name="live_type">Type</string>
+    <string name="live_end">End</string>
+    <string name="live_interrupt">Tap anywhere to interrupt</string>
 </resources>
