@@ -4,18 +4,21 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.telephony.PhoneNumberUtils
+import android.telephony.TelephonyManager
+import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 enum class MessagingApp { SMS, WHATSAPP }
 
-/** Which apps the tools hand work to. Nothing is chosen until the user does, so Android decides. */
+/** Which apps the tools hand work to. Messages go to WhatsApp, or by SMS where it is not installed, until the user picks. */
 class AppPreferences(context: Context) {
     private val prefs = context.getSharedPreferences("apps", Context.MODE_PRIVATE)
     private val _mapsPackage = MutableStateFlow(prefs.getString(KEY_MAPS, null))
     private val _messagingApp = MutableStateFlow(
-        MessagingApp.entries.firstOrNull { it.name == prefs.getString(KEY_MESSAGING, null) } ?: MessagingApp.SMS,
+        MessagingApp.entries.firstOrNull { it.name == prefs.getString(KEY_MESSAGING, null) } ?: MessagingApp.WHATSAPP,
     )
 
     private val _calendarId = MutableStateFlow(prefs.getLong(KEY_CALENDAR, NONE).takeIf { it != NONE })
@@ -65,6 +68,13 @@ class InstalledApps(private val context: Context) {
     }
 
     fun whatsAppInstalled() = runCatching { context.packageManager.getPackageInfo(WHATSAPP_PACKAGE, 0) }.isSuccess
+
+    /** [number] with its country code when it is a valid local one, so WhatsApp can open its chat. */
+    fun international(number: String): String {
+        val telephony = context.getSystemService(TelephonyManager::class.java)
+        val country = telephony?.simCountryIso?.ifBlank { null } ?: Locale.getDefault().country
+        return PhoneNumberUtils.formatNumberToE164(number, country.uppercase(Locale.ROOT)) ?: number
+    }
 
     fun handles(intent: Intent) = intent.resolveActivity(context.packageManager) != null
 }

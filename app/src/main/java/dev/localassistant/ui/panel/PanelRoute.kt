@@ -75,7 +75,7 @@ fun PanelRoute(
                 runtime.tools.discardPendingAction()
             }
 
-            override fun confirmAction() = runtime.tools.confirmPendingAction()
+            override fun confirmAction() = chat.confirmPending(voice.replyListenerForCard())
             override fun discardAction() = runtime.tools.discardPendingAction()
             override fun copy(text: String) = copyReply(context, text)
             override fun openModels() = onOpenApp(Destination.MODELS)

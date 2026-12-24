@@ -13,6 +13,8 @@ class FalseClaimTest {
             "Creo un evento para mañana a las 17:30 con el título de dentista.",
             "He pregunté en el grupo de primos a qué hora venís.",
             "I've set an alarm for 7.",
+            "Le pregunto al grupo dónde estáis.",
+            "Entendido, te aviso cuando ella te llame.",
         ).forEach { assertTrue(it, FalseClaim.of(it)) }
     }
 

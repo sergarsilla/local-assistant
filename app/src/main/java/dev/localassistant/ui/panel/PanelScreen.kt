@@ -251,11 +251,8 @@ private fun toolLabel(activity: ToolActivity): String {
     val res = when (activity.name) {
         "web_search" -> R.string.panel_tool_web_search
         "read_web_page" -> R.string.panel_tool_read_web_page
-        "set_timer" -> R.string.panel_tool_timer
-        "set_alarm" -> R.string.panel_tool_alarm
         "open_app" -> R.string.panel_tool_open_app
         "open_maps" -> R.string.panel_tool_maps
-        "create_calendar_event" -> R.string.panel_tool_calendar
         "send_message" -> R.string.panel_tool_message
         "call_contact" -> R.string.panel_tool_call
         "search_site" -> R.string.panel_tool_site_search
@@ -273,6 +270,8 @@ private fun PendingActionCard(action: PendingAction, actions: PanelActions) {
     val (icon, title) = when (action.kind) {
         ActionKind.MESSAGE -> Icons.Filled.Email to stringResource(R.string.panel_action_message_title)
         ActionKind.CALENDAR_EVENT -> Icons.Filled.DateRange to stringResource(R.string.panel_action_event_title)
+        ActionKind.SCHEDULE -> Icons.Filled.DateRange to stringResource(R.string.panel_action_schedule_title)
+        ActionKind.OPEN -> AssistantIcons.Smartphone to stringResource(R.string.panel_action_open_title)
         ActionKind.SEND -> Icons.AutoMirrored.Filled.Send to stringResource(R.string.panel_action_send_title)
         ActionKind.DELETE -> Icons.Filled.Delete to stringResource(R.string.panel_action_delete_title)
         ActionKind.PAY -> Icons.Filled.ShoppingCart to stringResource(R.string.panel_action_pay_title)

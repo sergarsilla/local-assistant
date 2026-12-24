@@ -50,6 +50,7 @@ class AssistantSession(context: Context) :
     private val store = ViewModelStore()
     private var showRequestedAt = 0L
     private var closedByUser = false
+    private var wasConversing = false
     private val mainHandler = Handler(Looper.getMainLooper())
     val screen = ScreenContext()
     private val chat = ChatSession(
@@ -123,12 +124,14 @@ class AssistantSession(context: Context) :
         // the user is still reading it, and nothing they can do needs the model this soon.
         val returning = args?.getBoolean(AssistantService.EXTRA_RETURNING, false) == true
         val voicePrefs = AssistantRuntime.voiceSettings.state.value
-        // Conversation mode carries on after the panel stepped aside for an app, too.
-        val converse = voicePrefs.conversationMode
+        // A conversation carries on after the panel stepped aside for an app; a new panel only
+        // opens in one when the user asked for that in Settings.
+        val converse = if (returning) wasConversing else voicePrefs.openInConversation
+        wasConversing = false
         val willListen = converse || (!returning && (byWakeWord || voicePrefs.listenOnOpen))
         afterFirstFrame {
             stopPanning()
-            AssistantRuntime.engine.preload(chat::preface)
+            AssistantRuntime.engine.preload(ChatSession.FORM, chat::preface)
             voice.preload(imminent = willListen)
         }
         // Sending the user to another app means getting out of their way; a timer does not.
@@ -153,6 +156,7 @@ class AssistantSession(context: Context) :
         AssistantRuntime.tools.onPanelHidden()
         if (!closedByUser && AssistantRuntime.tools.panelAway) {
             // A tool moved the panel out of the way to use the app below; the turn goes on.
+            wasConversing = voice.conversation.value
             voice.stopListening()
             lifecycleRegistry.currentState = Lifecycle.State.CREATED
             return

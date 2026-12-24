@@ -50,19 +50,6 @@ class AppControl(private val service: AccessibilityService, private val ownPacka
     fun nameLabelOf(target: String): String? =
         findByLabel(target) { !it.isEditable }?.let(::labelOf)?.takeIf { LabelMatch.score(it, target) < LabelMatch.WORD }
 
-    /**
-     * The words on everything that can be tapped, so the model can pick one when the user's words
-     * do not match the screen, such as "Batería" on a phone set to English.
-     */
-    fun tappableLabels(): List<String> {
-        val root = topRoot() ?: return emptyList()
-        return nodes(root)
-            .filter { it.isVisibleToUser && it.isClickable }
-            .mapNotNull { node -> labelOf(node) ?: firstLabelBelow(node) }
-            .distinct()
-            .take(MAX_LABELS)
-    }
-
     fun run(step: AppStep): StepOutcome = when (step) {
         is AppStep.Tap -> tap(step.target)
         is AppStep.Type -> type(step.text, step.field)
@@ -144,9 +131,6 @@ class AppControl(private val service: AccessibilityService, private val ownPacka
             ?.toString()
             ?.trim()
 
-    private fun firstLabelBelow(node: AccessibilityNodeInfo): String? =
-        nodes(node).drop(1).firstNotNullOfOrNull { child -> child.takeIf { it.isVisibleToUser }?.let(::labelOf) }
-
     private fun topRoot(): AccessibilityNodeInfo? =
         windowsOf(service)
             .filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
@@ -176,7 +160,6 @@ class AppControl(private val service: AccessibilityService, private val ownPacka
 
     private companion object {
         const val MAX_NODES = 2_000
-        const val MAX_LABELS = 40
         const val TAP_MS = 50L
         const val EDITABLE_PENALTY = 500
         const val SECTION_WORDS = 3
@@ -251,8 +234,8 @@ internal object Consequence {
 
     private val WORDS = mapOf(
         Kind.SEND to setOf(
-            "enviar", "mandar", "publicar", "compartir",
-            "send", "post", "share", "publish", "tweet", "reply all",
+            "enviar", "mandar", "publicar", "compartir", "llamar", "videollamada",
+            "send", "call", "post", "share", "publish", "tweet", "reply all",
         ),
         Kind.DELETE to setOf(
             "borrar", "eliminar", "vaciar", "papelera", "desinstalar", "quitar",
@@ -260,13 +243,13 @@ internal object Consequence {
         ),
         Kind.PAY to setOf(
             "pagar", "comprar", "comprar ahora", "tramitar pedido", "realizar pedido",
-            "confirmar pedido", "suscribirse", "suscribete", "donar",
-            "pay", "buy", "buy now", "purchase", "checkout", "check out", "place order", "subscribe", "donate",
+            "confirmar pedido", "transferir", "reservar", "pujar", "bizum", "suscribirse", "suscribete", "donar",
+            "pay", "buy", "buy now", "purchase", "checkout", "check out", "place order", "transfer", "book", "bid", "subscribe", "donate",
         ),
         // A bare "Confirm" commits whatever the screen was asking about, which the label does not say.
         Kind.CONFIRM to setOf(
-            "confirmar", "confirmo", "aceptar", "acepto", "continuar con el pago", "finalizar",
-            "confirm", "accept", "agree", "i agree", "finish", "complete",
+            "confirmar", "confirmo", "aceptar", "acepto", "continuar con el pago", "finalizar", "guardar", "permitir", "instalar", "ok", "si",
+            "confirm", "accept", "agree", "i agree", "finish", "complete", "save", "allow", "install", "yes",
         ),
     )
 

@@ -199,19 +199,22 @@ class Microphone(private val context: Context) {
         return out
     }
 
-    private companion object {
-        const val WINDOW = 512 // 32 ms, the window Silero expects at 16 kHz.
-        const val TAG = "Microphone"
-        const val VAD_GAIN = 6f
-        const val LEVEL_EVERY_WINDOWS = 2
-        const val LOG_EVERY_WINDOWS = 31 // ~1 s
-        const val START_WINDOWS = 2 // ~64 ms of speech starts an utterance.
-        const val STRICT_START_WINDOWS = 14 // ~450 ms while the assistant is talking.
-        const val LEAD_IN_WINDOWS = 20 // ~0.64 s kept from before the VAD fires.
-        const val END_SILENCE_WINDOWS = 25 // ~0.8 s of silence ends the utterance.
-        const val NO_SPEECH_TIMEOUT_WINDOWS = 250 // ~8 s without speech gives up.
-        const val CONVERSATION_IDLE_WINDOWS = 2800 // ~90 s of silence closes the conversation.
-        const val MAX_UTTERANCE_SECONDS = 30
-        const val MAX_UTTERANCE_WINDOWS = MAX_UTTERANCE_SECONDS * 16_000 / WINDOW
+    companion object {
+        /** Silence kept at the end of an utterance, on top of the words themselves. */
+        const val END_SILENCE_MS = 800
+
+        private const val WINDOW = 512 // 32 ms, the window Silero expects at 16 kHz.
+        private const val TAG = "Microphone"
+        private const val VAD_GAIN = 6f
+        private const val LEVEL_EVERY_WINDOWS = 2
+        private const val LOG_EVERY_WINDOWS = 31 // ~1 s
+        private const val START_WINDOWS = 2 // ~64 ms of speech starts an utterance.
+        private const val STRICT_START_WINDOWS = 14 // ~450 ms while the assistant is talking.
+        private const val LEAD_IN_WINDOWS = 20 // ~0.64 s kept from before the VAD fires.
+        private const val END_SILENCE_WINDOWS = 25 // ~0.8 s of silence ends the utterance.
+        private const val NO_SPEECH_TIMEOUT_WINDOWS = 250 // ~8 s without speech gives up.
+        private const val CONVERSATION_IDLE_WINDOWS = 2800 // ~90 s of silence closes the conversation.
+        private const val MAX_UTTERANCE_SECONDS = 30
+        private const val MAX_UTTERANCE_WINDOWS = MAX_UTTERANCE_SECONDS * 16_000 / WINDOW
     }
 }

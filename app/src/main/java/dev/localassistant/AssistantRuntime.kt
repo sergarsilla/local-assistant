@@ -20,6 +20,8 @@ import kotlinx.coroutines.SupervisorJob
 
 /** Process-wide dependencies; the voice interaction service keeps this process alive. */
 object AssistantRuntime {
+    lateinit var context: Application
+        private set
     lateinit var models: ModelStore
         private set
     lateinit var engine: EngineHolder
@@ -48,6 +50,7 @@ object AssistantRuntime {
         private set
 
     fun init(app: Application) {
+        context = app
         models = ModelStore(app)
         engine = EngineHolder(app, models, scope)
         importer = ModelImporter(app, models)

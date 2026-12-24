@@ -188,10 +188,11 @@ Java_dev_localassistant_llm_LlamaCppEngine_nativeFree(JNIEnv *, jclass, jlong ha
  * generatedTokens, generateMs}.
  *
  * `messagesJson` and `toolsJson` use the OpenAI-compatible shapes llama.cpp already understands.
+ * A non-empty `schemaJson` holds the reply to that JSON schema.
  */
 extern "C" JNIEXPORT jint JNICALL
 Java_dev_localassistant_llm_LlamaCppEngine_nativeGenerate(JNIEnv *env, jclass, jlong handle,
-                                                          jstring jmessages, jstring jtools,
+                                                          jstring jmessages, jstring jtools, jstring jschema,
                                                           jfloat temperature, jint maxTokens,
                                                           jobject callback, jlongArray stats) {
     auto *session = reinterpret_cast<Session *>(handle);
@@ -219,6 +220,9 @@ Java_dev_localassistant_llm_LlamaCppEngine_nativeGenerate(JNIEnv *env, jclass, j
     }
     env->ReleaseStringUTFChars(jmessages, messagesJson);
     env->ReleaseStringUTFChars(jtools, toolsJson);
+    const char *schemaJson = env->GetStringUTFChars(jschema, nullptr);
+    inputs.json_schema = schemaJson;
+    env->ReleaseStringUTFChars(jschema, schemaJson);
 
     const common_chat_params chatParams = common_chat_templates_apply(session->templates.get(), inputs);
     LOGI("Chat format: %s (%zu tools)", common_chat_format_name(chatParams.format), inputs.tools.size());
@@ -293,6 +297,12 @@ Java_dev_localassistant_llm_LlamaCppEngine_nativeGenerate(JNIEnv *env, jclass, j
 
     common_params_sampling samplingParams;
     samplingParams.temp = temperature;
+    if (!inputs.json_schema.empty()) {
+        samplingParams.grammar = {COMMON_GRAMMAR_TYPE_OUTPUT_FORMAT, chatParams.grammar};
+        samplingParams.grammar_lazy = chatParams.grammar_lazy;
+        samplingParams.grammar_triggers = chatParams.grammar_triggers;
+        samplingParams.generation_prompt = chatParams.generation_prompt;
+    }
     common_sampler *sampler = common_sampler_init(session->model, samplingParams);
 
     // Special tokens are left out of the text, except the ones a tool call is written with:

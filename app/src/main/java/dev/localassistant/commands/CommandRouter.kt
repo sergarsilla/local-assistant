@@ -5,28 +5,6 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** Something the user asked for that needs no language model to understand. */
-sealed interface Command {
-    /** Run [tool] with [arguments] and, if it worked, say [confirmation]. */
-    data class Action(
-        val tool: String,
-        val arguments: Map<String, Any>,
-        val confirmation: String,
-        /** The name as said, which the tool may resolve to a contact or an app by another name. */
-        val subject: String? = null,
-    ) : Command
-
-    /** The answer is already known. */
-    data class Answer(val text: String) : Command
-
-    /** Search the web for [query] and let the model answer from what comes back. */
-    data class Lookup(val query: String) : Command
-
-    /** Read what [app] shows and let the model answer from it. */
-    /** Reads [app], first going to its [section] ("pedidos") when one was named. */
-    data class Read(val app: String, val section: String? = null) : Command
-}
-
 /**
  * Recognises the handful of things people ask a phone assistant for all day - a timer, an alarm,
  * a route, a call, the time - straight from the words, in Spanish and English.
@@ -41,21 +19,33 @@ class CommandRouter {
     fun match(utterance: String, spanish: Boolean, now: LocalDateTime = LocalDateTime.now()): Command? {
         val said = Said.of(utterance) ?: return null
         // Actions before searches: "dile a Ana que tengo noticias" is a message, not the news.
+        if (REFUSAL.containsMatchIn(said.folded)) return Command.Answer(if (spanish) "Vale, no hago nada." else "OK, I won't.")
         return showOnMap(said, spanish)
+            ?: fact(said)
             ?: readApp(said)
             ?: inApp(said, spanish)
             ?: siteSearch(said, spanish)
-            ?: timer(said, spanish)
-            ?: cannotUndo(said, spanish)
-            ?: reminder(said, spanish, now)
-            ?: alarm(said, spanish, now)
+            ?: ScheduleParser.parse(said, now)
             ?: navigate(said, spanish)
             ?: message(said, spanish)
             ?: call(said, spanish)
+            ?: openResult(said)
             ?: openApp(said, spanish)
             ?: clock(said, spanish, now)
             ?: sum(said, spanish)
             ?: searches(said)
+    }
+
+    private fun fact(said: Said): Command? = when {
+        BATTERY_QUESTION.containsMatchIn(said.folded) -> Command.Fact(DeviceFact.BATTERY)
+        STORAGE_QUESTION.containsMatchIn(said.folded) -> Command.Fact(DeviceFact.STORAGE)
+        else -> null
+    }
+
+    private fun openResult(said: Said): Command? {
+        val match = OPEN_RESULT.matchEntire(said.folded) ?: return null
+        val ordinal = match.groupValues.drop(1).firstOrNull { it.isNotEmpty() }.orEmpty()
+        return Command.OpenResult(ORDINALS.indexOfFirst { ordinal in it }.coerceAtLeast(0))
     }
 
     private fun searches(said: Said): Command? = lookup(said) ?: recent(said)
@@ -85,16 +75,10 @@ class CommandRouter {
             if (app.split(' ').size <= MAX_NAME_WORDS) return Command.Read(app, section = match.groupValues[1])
         }
         val match = READ_APP.find(said.folded) ?: READ_NAMED_APP.find(said.folded) ?: READ_APP_EN.find(said.folded)
-            ?: return null
+            ?: return if (READ_MESSAGES.containsMatchIn(said.folded)) Command.Read(null) else null
         val app = said.original(match.groups[1]!!.range)
         return if (app.split(' ').size <= MAX_NAME_WORDS) Command.Read(app) else null
     }
-
-    /**
-     * Removing or asking about an alarm is not a request for one, and the clock app sets it
-     * without showing anything: "quita la alarma de las 7" used to set one for seven.
-     */
-    private fun undoesOrAsks(said: Said) = UNDO.containsMatchIn(said.digits) || QUESTION.containsMatchIn(said.digits)
 
     /**
      * A question about how things stand now. A model answers these from memory, fluently and
@@ -103,87 +87,6 @@ class CommandRouter {
      */
     private fun recent(said: Said): Command? =
         if (RECENT_QUESTION.containsMatchIn(said.folded)) Command.Lookup(said.text) else null
-
-    private fun timer(said: Said, spanish: Boolean): Command? {
-        val reminder = REMIND_IN.containsMatchIn(said.digits)
-        if (!reminder && !TIMER_WORD.containsMatchIn(said.digits)) return null
-        if (undoesOrAsks(said)) return null
-        val seconds = SpokenText.seconds(said.digits)?.takeIf { it <= MAX_TIMER_SECONDS } ?: return null
-        val length = SpokenText.spokenDuration(seconds, spanish)
-        return Command.Action(
-            "set_timer",
-            mapOf("seconds" to seconds),
-            if (spanish) "Temporizador de $length en marcha." else "Timer set for $length.",
-        )
-    }
-
-    /** A reminder on a day or at a time becomes a calendar entry the user confirms. */
-    private fun reminder(said: Said, spanish: Boolean, now: LocalDateTime): Command? {
-        val parsed = Reminder.parse(said.folded, now) ?: return if (Reminder.isRequest(said.folded) && !REMIND_IN.containsMatchIn(said.digits)) {
-            // Left to guess, the model set "recuérdame comprar pan" for that very minute.
-            Command.Answer(
-                if (spanish) "¿Para cuándo? Dímelo con el día o la hora, por ejemplo: recuérdame mañana a las 5 comprar pan."
-                else "When should I remind you? Say the day or time, for example: remind me tomorrow at 5 to buy bread.",
-            )
-        } else {
-            null
-        }
-        val subject = Reminder.subject(said.kept(parsed.subject)) ?: if (spanish) "Recordatorio" else "Reminder"
-        val locale = if (spanish) Locale("es", "ES") else Locale.ENGLISH
-        val day = parsed.at.format(DateTimeFormatter.ofPattern(if (spanish) "EEEE d 'de' MMMM" else "EEEE, MMMM d", locale))
-        val time = parsed.at.format(DateTimeFormatter.ofPattern("H:mm"))
-        return Command.Action(
-            "create_calendar_event",
-            mapOf(
-                "title" to subject,
-                "date" to parsed.at.toLocalDate().toString(),
-                "time" to "%02d:%02d".format(parsed.at.hour, parsed.at.minute),
-                "duration_minutes" to REMINDER_MINUTES,
-                "reminder" to parsed.isReminder,
-            ),
-            if (spanish) "Apuntado en tu calendario el $day a las $time: $subject." else "Added to your calendar on $day at $time: $subject.",
-        )
-    }
-
-    private fun alarm(said: Said, spanish: Boolean, now: LocalDateTime): Command? {
-        if (!ALARM_WORD.containsMatchIn(said.digits) || undoesOrAsks(said)) return null
-        val day = Reminder.dayIn(said.folded, now)
-        val today = now.toLocalDate()
-        // The clock app's alarms only know a time of day; one for later than tomorrow is a reminder.
-        if (day != null && day > today.plusDays(1)) {
-            val at = ClockTime.parse(said.digits, day.atTime(7, 0)) ?: (7 to 0)
-            val date = day.atTime(at.first, at.second)
-            val locale = if (spanish) Locale("es", "ES") else Locale.ENGLISH
-            val spoken = date.format(DateTimeFormatter.ofPattern(if (spanish) "EEEE d 'de' MMMM 'a las' H:mm" else "EEEE, MMMM d 'at' H:mm", locale))
-            return Command.Action(
-                "create_calendar_event",
-                mapOf(
-                    "title" to if (spanish) "Alarma" else "Alarm",
-                    "date" to day.toString(),
-                    "time" to "%02d:%02d".format(at.first, at.second),
-                    "duration_minutes" to REMINDER_MINUTES,
-                    "reminder" to true,
-                ),
-                if (spanish) "Las alarmas solo valen para las próximas 24 horas, así que lo he apuntado en tu calendario el $spoken."
-                else "Alarms only cover the next 24 hours, so it went into your calendar for $spoken.",
-            )
-        }
-        // "Mañana a las 7" is seven in the morning, not seven this evening.
-        val reference = if (day != null && day > today) day.atStartOfDay() else now
-        val (hour, minute) = ClockTime.parse(said.digits, reference) ?: return null
-        val time = "%02d:%02d".format(hour, minute)
-        val ringsTomorrow = hour * 60 + minute <= now.hour * 60 + now.minute
-        return Command.Action(
-            "set_alarm",
-            mapOf("hour" to hour, "minute" to minute),
-            when {
-                spanish && ringsTomorrow -> "Alarma puesta para mañana a las $time."
-                spanish -> "Alarma puesta para hoy a las $time."
-                ringsTomorrow -> "Alarm set for $time tomorrow."
-                else -> "Alarm set for $time today."
-            },
-        )
-    }
 
     private fun navigate(said: Said, spanish: Boolean): Command? {
         val match = NAVIGATE.find(said.folded) ?: return null
@@ -248,7 +151,8 @@ class CommandRouter {
         }
         if (textRange.isEmpty()) return null
         val text = said.original(textRange).replaceFirstChar { it.uppercase() }
-        if (!plausibleName(recipient)) return null
+        // "Que le diga a Luis…", "que si viene": reported speech has to be turned round first.
+        if (!plausibleName(recipient) || REPORTED.containsMatchIn(SpokenText.fold(text))) return null
         return Command.Action(
             "send_message",
             mapOf("recipient" to recipient, "text" to text) + arguments,
@@ -262,19 +166,25 @@ class CommandRouter {
      * model read the group instead of writing to it.
      */
     private fun groupMessage(said: Said, spanish: Boolean): Command? {
+        GROUP_LAST.matchEntire(said.folded)?.let { match ->
+            val text = said.original(match.groups[1]!!.range)
+            return toGroup(said.original(match.groups[2]!!.range), "¿${text.replaceFirstChar { it.uppercase() }}?", spanish)
+        }
         val match = GROUP_MESSAGE.find(said.folded) ?: return null
         val asking = match.groups[1]!!.value.startsWith("pregunta")
         val group = said.original(match.groups[2]!!.range)
         val body = match.groups[3] ?: match.groups[4]!!
         var text = said.original(body.range).trim().trimEnd('?', '.').replaceFirstChar { it.uppercase() }
         if (asking && !text.startsWith("¿")) text = "¿$text?"
-        return Command.Action(
-            "send_message",
-            mapOf("recipient" to group, "text" to text, "app" to "whatsapp"),
-            if (spanish) "Mensaje para $group preparado. Confírmalo en pantalla." else "Message to $group is ready. Confirm it on screen.",
-            subject = group,
-        )
+        return toGroup(group, text, spanish)
     }
+
+    private fun toGroup(group: String, text: String, spanish: Boolean) = Command.Action(
+        "send_message",
+        mapOf("recipient" to group, "text" to text, "app" to "whatsapp"),
+        if (spanish) "Mensaje para $group preparado. Confírmalo en pantalla." else "Message to $group is ready. Confirm it on screen.",
+        subject = group,
+    )
 
     private fun call(said: Said, spanish: Boolean): Command? {
         val match = CALL.find(said.folded) ?: return null
@@ -291,7 +201,8 @@ class CommandRouter {
     private fun openApp(said: Said, spanish: Boolean): Command? {
         val match = OPEN_APP.find(said.folded) ?: return null
         val name = said.original(match.groups[1]!!.range)
-        if (name.split(' ').size > MAX_NAME_WORDS) return null
+        // "Abre la ventana que hace calor", "abre YouTube y ponme…": more than an app's name.
+        if (name.split(' ').size > MAX_NAME_WORDS || MORE_THAN_A_NAME.containsMatchIn(SpokenText.fold(name))) return null
         return Command.Action(
             "open_app",
             mapOf("name" to name),
@@ -308,22 +219,10 @@ class CommandRouter {
         return words.size <= MAX_NAME_WORDS && words.first() !in NOT_A_NAME
     }
 
-    /**
-     * No tool removes reminders, events or alarms yet. Left to the model, "quita el recordatorio y
-     * ponme una alarma" created a new event and set an alarm for the current minute.
-     */
-    private fun cannotUndo(said: Said, spanish: Boolean): Command? {
-        if (!UNDO_ENTRY.containsMatchIn(said.folded)) return null
-        return Command.Answer(
-            if (spanish) "Todavía no puedo borrar recordatorios, eventos ni alarmas: quítalo tú en la app de calendario o en el Reloj."
-            else "I can't remove reminders, events or alarms yet: remove it in your calendar app or the Clock.",
-        )
-    }
-
     private fun clock(said: Said, spanish: Boolean, now: LocalDateTime): Command? = when {
         // The model said 11 November 2026 was a Sunday; it was a Wednesday. The calendar knows.
-        WEEKDAY_QUESTION.containsMatchIn(said.folded) && Reminder.exactDate(said.digits, now.toLocalDate()) != null -> {
-            val date = Reminder.exactDate(said.digits, now.toLocalDate())!!
+        WEEKDAY_QUESTION.containsMatchIn(said.folded) && WhenParser.exactDate(said.digits, now.toLocalDate()) != null -> {
+            val date = WhenParser.exactDate(said.digits, now.toLocalDate())!!
             val today = now.toLocalDate()
             val locale = if (spanish) Locale("es", "ES") else Locale.ENGLISH
             val day = date.format(DateTimeFormatter.ofPattern(if (spanish) "d 'de' MMMM 'de' yyyy" else "MMMM d, yyyy", locale))
@@ -359,76 +258,17 @@ class CommandRouter {
         return Command.Answer(if (spanish) "El resultado es $result." else "That's $result.")
     }
 
-    /**
-     * What was said, without the courtesy around it. [folded] lines up character by character
-     * with the part of the original it came from, so names and places keep their own spelling.
-     */
-    private class Said(private val source: String, private val offset: Int, val folded: String) {
-        val digits: String = SpokenText.digitize(folded)
-        val text: String get() = original(folded.indices)
-
-        fun original(range: IntRange) = source.substring(offset + range.first, offset + range.last + 1).trim()
-
-        /** The original words at the folded positions marked in [keep], gaps closed with a space. */
-        fun kept(keep: BooleanArray): String = buildString {
-            var gap = false
-            for (i in keep.indices) {
-                if (keep[i]) {
-                    if (gap && isNotEmpty()) append(' ')
-                    append(source[offset + i])
-                    gap = false
-                } else {
-                    gap = true
-                }
-            }
-        }
-
-        companion object {
-            fun of(utterance: String): Said? {
-                val folded = SpokenText.fold(utterance)
-                val start = LEADING.find(folded)?.range?.last?.plus(1) ?: 0
-                val end = TRAILING.find(folded, start)?.range?.first ?: folded.length
-                if (end <= start) return null
-                return Said(utterance, start, folded.substring(start, end))
-            }
-
-            private val LEADING = Regex(
-                """^(?:[\s¿¡"']|(?:oye|hey|ok|okay|vale|venga|ay|pues|bueno|a ver|eh|mira|anda|entonces|hola|buenas|hello|hi|""" +
-                    """por favor|porfa|please|""" +
-                    """(?:me )?puedes|(?:me )?podrias|can you|could you|quiero que|necesito que)[,\s]+)*""",
-            )
-            private val TRAILING = Regex("""(?:[\s,]+(?:por favor|porfa|please|gracias|thanks|thank you))*[\s?!.]*$""")
-        }
-    }
-
     private companion object {
-        const val MAX_TIMER_SECONDS = 86_400
         const val MAX_NAME_WORDS = 4
 
-        val QUESTION = Regex(
-            """^(?:que|como|cuanto|cuanta|cuantas|cuantos|cuando|por que|cual|cuales|donde|tengo|tienes|hay|habia|""" +
-                """si|dime si|sabes si|what|how|when|why|which|where|is|are|was|were|do|does|did|have|has|can i|if)\b""",
-        )
-        val UNDO = Regex(
-            // "Para" stops something only as the first word: "una alarma para ver las noticias".
-            """^(?:para|pausa)\b|""" +
-                """\b(?:quita(?:me)?|borra(?:me)?|apaga(?:me)?|cancela(?:me)?|elimina(?:me)?|deten|desactiva|""" +
-                """quitar|borrar|apagar|cancelar|eliminar|parar|pausar|desactivar|no suena|no ha sonado|""" +
-                """cancel|delete|remove|stop|pause|turn off|switch off|dismiss|snooze|disable|didn't|did not|doesn't|won't)\b""",
-        )
         val NOT_A_PLACE = Regex(
             """^(?:ser|estar|tener|hacer|dormir|fin de mes|final de mes|la luna|un acuerdo|una conclusion|""" +
                 """be|sleep|the next|next|the moon|the end)\b|\b(?:nivel|level|cancion|song|capitulo|chapter|pantalla|screen)\b""",
         )
         val NOT_A_NAME = setOf(
             "me", "mi", "te", "nos", "le", "les", "la", "lo", "el", "atencion", "him", "her", "them", "us", "it", "you",
-            "a", "an", "the", "my", "someone", "alguien",
+            "a", "an", "the", "my", "someone", "alguien", "siri", "alexa", "google",
         )
-        val TIMER_WORD = Regex("""\b(?:temporizador|timer|cuenta atras|countdown)\b""")
-        val REMIND_IN = Regex("""^(?:avisame|avisa|despiertame|recuerdame|wake me(?: up)?|remind me) (?:en|dentro de|in) \S""")
-        const val REMINDER_MINUTES = 15
-        val ALARM_WORD = Regex("""\b(?:alarma|alarm|despiertame|despiertanos|wake me)\b""")
-
         val NAVIGATE = Regex(
             """^(?:(?:abre|open) (?:el |los |the )?(?:mapas?|maps|google maps)(?: y| and|,)? )?""" +
                 """(?:(?:llevame|llevanos|guiame|navega|navegar|(?:pon(?:me)? |dame )?(?:la |una )?ruta|""" +
@@ -466,6 +306,11 @@ class CommandRouter {
                 """pope|price|prices|stock|news|version|update|episode|season|release|album|earthquake|strike)\b""",
         )
         // "Qué me ha dicho mamá en WhatsApp", "lee mis mensajes de Telegram", "what's new on Signal".
+        /** "Qué me ha escrito Ana": what someone said, wherever messages are read. */
+        val READ_MESSAGES = Regex(
+            """^(?:que me (?:ha|han) (?:dicho|escrito|mandado|puesto|contestado)|que (?:mensajes|whatsapps) tengo|""" +
+                """(?:lee(?:me)?|leer) (?:mis|los) (?:ultimos )?(?:mensajes|whatsapps)|tengo (?:algun )?mensajes?)\b""",
+        )
         val READ_APP = Regex(
             """^(?:lee(?:me)?|leer|mira|revisa|que (?:pone|hay|dice|tengo)|que me (?:ha|han) (?:dicho|escrito|mandado|puesto)|""" +
                 """que mensajes tengo|tengo mensajes|read(?: me)?|check|what(?:'s| is| does| did)?(?: .{1,40}?)? (?:say|said|new)|""" +
@@ -509,20 +354,40 @@ class CommandRouter {
                 """\b(?:va a|will it) (?:llover|nevar|rain|snow)\b|""" +
                 """\b(?:temperatura|temperature) (?:en|de|hoy|manana|fuera|ahora|in|today|tomorrow|outside|now)\b""",
         )
+        // "Pregunta dónde estáis por el grupo de los primos": the group at the end.
+        val GROUP_LAST = Regex(
+            """pregunta(?:le|les)? ((?:donde|cuando|como|quien|cuanto|cuantos|a que|por que|que|si)\b.*?) (?:en|por|al) (?:el )?(?:grupo|chat)""" +
+                """(?: de whatsapp| del whatsapp)?(?: de| del)? (.+?)(?: de whatsapp| en whatsapp| por whatsapp)?""",
+        )
         // The group's name ends where the message starts: at "que" or at a question word.
         val GROUP_MESSAGE = Regex(
             """^(pregunta(?:le|les)?|di(?:le|les)?|escribe(?:le|les)?|pon(?:le)?|manda(?:le)?|envia(?:le)?) (?:en|al|a|por) (?:el )?(?:grupo|chat)""" +
                 """(?: de whatsapp| del whatsapp)?(?: de| del)? (.+?)(?: de whatsapp| en whatsapp| por whatsapp)?""" +
                 """ (?:(?:que|si) (.+)|((?:donde|cuando|como|quien|cuanto|cuantos|a que|por que|que)\b.*))$""",
         )
-        val UNDO_ENTRY = Regex(
-            """^(?:quita(?:me)?|borra(?:me)?|elimina(?:me)?|cancela(?:me)?|anula|desactiva|remove|delete|cancel|turn off)\b""" +
-                """.*\b(?:recordatorios?|eventos?|alarmas?|citas?|reminders?|events?|alarms?)\b""",
+        /** "No me pongas ninguna alarma": an order not to do something. */
+        val REFUSAL = Regex("""^(?:no|don't|do not) (?:me |le |la |lo |nos )?(?:pongas|llames|abras|mandes|envies|escribas|crees|apuntes|borres|quites|set|call|open|send|delete)\b(?!.*\bolvid)""")
+        val BATTERY_QUESTION = Regex(
+            """^(?:abre (?:los )?ajustes,? .*|entra en (?:los )?ajustes .*)?(?:cuanta|que|que porcentaje de|nivel de|how much) (?:porcentaje de )?(?:bateria|battery)\b(?!.*\b(?:tiene|lleva|es|dura|usa)\b)|""" +
+                """^(?:abre|entra en) (?:los )?ajustes\b.*\bbateria\b.*\b(?:porcentaje|cuanta)\b|^how much (?:battery|charge)\b|\bcuanto (?:me )?queda de bateria\b""",
+        )
+        val STORAGE_QUESTION = Regex(
+            """\bcuant[oa] (?:espacio|almacenamiento|memoria)(?: libre)? (?:libre )?(?:tengo|me queda|queda|hay)(?: libre)?(?: en el (?:movil|telefono))?$|""" +
+                """^how much (?:free )?(?:space|storage) (?:do i have|is left|is free)\b""",
+        )
+        val OPEN_RESULT = Regex(
+            """(?:abre(?:me)?|open) (?:el |la |the )?(?:(primer|segund|tercer|cuart|first|second|third|fourth)[oa]? )?""" +
+                """(?:enlace|link|resultado|pagina|result)(?: (uno|dos|tres|cuatro|one|two|three|four|\d))?""",
+        )
+        val ORDINALS = listOf(
+            setOf("primer", "first", "uno", "one", "1"), setOf("segund", "second", "dos", "two", "2"),
+            setOf("tercer", "third", "tres", "three", "3"), setOf("cuart", "fourth", "cuatro", "four", "4"),
         )
         val WEEKDAY_QUESTION = Regex(
             """\bque dia (?:de la semana )?(?:fue|es|era|sera|cae|cayo|caera)\b|""" +
                 """\b(?:what day (?:of the week )?(?:was|is|will be)|which day (?:was|is))\b""",
         )
+        val REPORTED = Regex("""^(?:le|les|se|si|te)\b""")
         val VIA_APP = Regex(""",? (?:en|por|por el|via) (whatsapp|wasap|guasap|sms|mensaje)$""")
         val MESSAGES = listOf(
             Regex(
@@ -538,12 +403,13 @@ class CommandRouter {
         )
         // Spanish needs the "a": "llama la atención" is not a call.
         val CALL = Regex(
-            """^(?:(?:llama(?:me)?|llamar|telefonea|haz una llamada) (?:a la |a |al )|(?:call|phone|dial) (?:to )?)(.+)$""",
+            """^(?:(?:llama(?:me)?|llamar|telefonea|haz una llamada) (?:a la |a |al )|(?:llames|llamar) a (?=\S)|(?:marca|marcar) (?:el )?(?=[\d+])|(?:call|phone|dial) (?:to )?)(.+?)(?: en (?:altavoz|manos libres))?$""",
         )
         val OPEN_APP = Regex(
-            """^(?:abre(?:me)?|abrir|lanza|ejecuta|inicia|open|launch|start|run) """ +
-                """(?:(?:la app|la aplicacion|the app|el|la|los|las|the) )*(.+?)(?: app)?$""",
+            """^(?:abre(?:me)?|abrir|lanza|ejecuta|inicia|entra en|saca(?:me)?|open|launch|start|run) """ +
+                """(?:(?:la app|la aplicacion|the app|el|la|los|las|the|de|del) )*(.+?)(?: app)?$""",
         )
+        val MORE_THAN_A_NAME = Regex("""\b(?:que|y|and|en|in|chat|para|por)\b""")
         val TIME_QUESTION = Regex(
             """^(?:que hora (?:es|tenemos)|dime la hora|what time is it|what's the time|what is the time)(?: ahora(?: mismo)?| now| right now)?$""",
         )
