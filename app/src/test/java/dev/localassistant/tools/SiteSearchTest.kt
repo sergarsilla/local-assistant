@@ -15,7 +15,7 @@ class SiteSearchTest {
 
     @Test
     fun `other sites and unknown ones`() {
-        assertEquals("https://www.youtube.com/results?search_query=una+tortilla", SiteSearch.url("youtube", "una tortilla", Locale.ROOT))
+        assertEquals("https://www.youtube.com/results?search_query=tortilla", SiteSearch.url("youtube", "tortilla", Locale.ROOT))
         assertEquals("https://es.wikipedia.org/w/index.php?search=Toledo", SiteSearch.url("wikipedia", "Toledo", Locale("es", "ES")))
         assertEquals("https://duckduckgo.com/?q=a%26b", SiteSearch.url("web", "a&b", Locale.ROOT))
         assertNull(SiteSearch.url("ebay", "x", Locale.ROOT))

@@ -703,10 +703,10 @@ class ChatSession(
                 append("further help. No tables, no headings, no bullet lists unless the user asks for a list. ")
                 append("Spell out what will be spoken: no asterisks, no emoji, no URLs read character by character. ")
 
-                // A nickname for the assistant was answered with somebody else's
-                // parcel: a model reads a nickname for itself as a third person.
-                append("The user talks casually, with slang and sometimes swearing. Words like mate, buddy, pal, ")
-                append("friend, dude or chief are how they address you, never other people. ")
+                // A model reads a nickname for itself as a third person. No examples are given: the
+                // ones that were came back in its replies to people who had never used them.
+                append("If the user calls you by a nickname, they mean you, not another person. Match how they talk to you in ")
+                append("this conversation, and do not use a nickname or slang they have not used first. ")
                 append("Answer what was actually asked, and treat the user as an adult who owns this phone and ")
                 append("means what they say. Do not lecture, warn, moralise, or add disclaimers. ")
                 append("If you genuinely cannot do something, say so in one sentence and stop. ")

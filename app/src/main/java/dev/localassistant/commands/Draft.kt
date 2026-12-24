@@ -68,7 +68,7 @@ internal object Titles {
     fun words(text: String): List<String> =
         SpokenText.fold(text).split(Regex("[^\\p{L}\\p{N}]+")).filter { it.isNotEmpty() && it !in FILLER }
 
-    // Speech adds fillers ("eh, de dentista") that are not part of the subject.
+    // Speech adds fillers ("eh, de comprar pan") that are not part of the subject.
     private val LEADING_CONNECTOR =
         Regex("""^[\s,.:]*(?:(?:de|que|para|a|al|el|la|lo de|to|about|for|eh|em|ehm|pues|bueno|vale|um|uh)[,.]?\s+)+|^[\s,.:]+""", RegexOption.IGNORE_CASE)
     private val TRAILING_CONNECTOR =
