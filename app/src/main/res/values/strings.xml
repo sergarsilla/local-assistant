@@ -49,16 +49,14 @@
     <string name="step_enable">Enable</string>
 
     <!-- Assistant panel -->
-    <string name="panel_hint">Ask something…</string>
+    <string name="panel_hint">Ask or request anything</string>
     <string name="panel_send">Send</string>
     <string name="panel_stop">Stop</string>
     <string name="panel_close">Close</string>
     <string name="panel_copy">Copy</string>
     <string name="panel_new_conversation">New conversation</string>
     <string name="panel_greeting">How can I help?</string>
-    <string name="panel_greeting_body">Ask a question, ask for an action, or tap the microphone.</string>
     <string name="panel_loading_model">Loading %1$s…</string>
-    <string name="panel_model_ready">%1$s · %2$s</string>
     <string name="panel_model_failed">%1$s could not load</string>
     <string name="panel_no_model_short">No model</string>
     <string name="panel_no_model">No model installed yet.</string>
@@ -79,14 +77,13 @@
     <string name="panel_action_confirm">Confirm</string>
     <string name="panel_action_discard">Discard</string>
     <string name="panel_use_screen">Screen</string>
-    <string name="panel_conversation">Conversation mode</string>
-    <string name="panel_conversation_on">Conversation mode: just talk; tap to interrupt the reply.</string>
+    <string name="panel_conversation">Live conversation</string>
     <string name="panel_listen">Speak</string>
     <string name="panel_stop_listening">Stop listening</string>
     <string name="panel_listening">Listening…</string>
     <string name="panel_hearing">I can hear you…</string>
     <string name="panel_transcribing">Transcribing…</string>
-    <string name="panel_speaking">Speaking · tap to interrupt</string>
+    <string name="panel_speaking">Speaking…</string>
     <string name="panel_interrupt">Interrupt</string>
     <string name="panel_thinking">Thinking…</string>
     <string name="panel_tap_to_talk">Tap to talk</string>
@@ -305,4 +302,11 @@
     <string name="panel_action_open_title">Shall I open it?</string>
     <string name="action_done">Done</string>
     <string name="action_not_done">It could not be done. Check it in the app.</string>
+    <string name="live_muted">Microphone off</string>
+    <string name="live_ready">Go ahead, I\'m listening</string>
+    <string name="live_mute">Mute</string>
+    <string name="live_unmute">Unmute</string>
+    <string name="live_type">Type</string>
+    <string name="live_end">End</string>
+    <string name="live_interrupt">Tap anywhere to interrupt</string>
 </resources>

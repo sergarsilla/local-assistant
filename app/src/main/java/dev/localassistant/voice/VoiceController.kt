@@ -52,6 +52,11 @@ class VoiceController(
     /** True while the assistant keeps the microphone open between turns, like a phone call. */
     val conversation: StateFlow<Boolean> = _conversation.asStateFlow()
 
+    private val _muted = MutableStateFlow(false)
+
+    /** True while a conversation goes on with the microphone really closed. */
+    val muted: StateFlow<Boolean> = _muted.asStateFlow()
+
     val language: String get() = settings.state.value.language
 
     fun setLanguage(language: String) = settings.update { it.copy(language = language) }
@@ -144,6 +149,7 @@ class VoiceController(
         val pack = readyPack() ?: return
         stopListening()
         _conversation.value = true
+        _muted.value = false
         val prefs = settings.state.value
         val gate = ConversationGate(prefs.language).apply { turnEnded(SystemClock.elapsedRealtime()) }
         listenJob = scope.launch {
@@ -177,12 +183,23 @@ class VoiceController(
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 Log.w(TAG, "Conversation failed", e)
             } finally {
+                // Only when it ended by itself: stopped, muted or restarted, someone else is in charge.
+                if (listenJob !== coroutineContext[Job]) return@launch
                 _conversation.value = false
                 if (_state.value !is VoiceState.NeedsPermission && _state.value !is VoiceState.NeedsModel) {
                     _state.value = VoiceState.Idle
                 }
             }
         }
+    }
+
+    /** Closes the microphone without ending the conversation, or opens it again. */
+    fun toggleMute() {
+        if (!_conversation.value) return
+        if (_muted.value) return startConversation()
+        listenJob.also { listenJob = null }?.cancel()
+        _muted.value = true
+        _state.value = VoiceState.Idle
     }
 
     fun stopConversation() {
@@ -262,6 +279,7 @@ class VoiceController(
         listenJob?.cancel()
         listenJob = null
         _conversation.value = false
+        _muted.value = false
         _state.value = VoiceState.Idle
     }
 

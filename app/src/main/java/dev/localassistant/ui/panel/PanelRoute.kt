@@ -14,7 +14,9 @@ import dev.localassistant.assistant.ScreenContext
 import dev.localassistant.llm.ChatSession
 import dev.localassistant.ui.components.copyReply
 import dev.localassistant.ui.navigation.Destination
+import dev.localassistant.ui.theme.AssistantIcons
 import dev.localassistant.voice.VoiceController
+import dev.localassistant.voice.VoiceState
 
 /**
  * Connects the stateless [PanelScreen] to the session's chat and voice: collects their state into
@@ -37,6 +39,7 @@ fun PanelRoute(
     val voiceState by voice.state.collectAsState()
     val speaking by voice.speaker.speaking.collectAsState()
     val conversationMode by voice.conversation.collectAsState()
+    val muted by voice.muted.collectAsState()
     val toolActivity by runtime.tools.activity.collectAsState()
     val pendingAction by runtime.tools.actions.pending.collectAsState()
     val screenText by screen.text.collectAsState()
@@ -66,6 +69,7 @@ fun PanelRoute(
             override fun stopGenerating() = chat.stop()
             override fun stopSpeaking() = voice.speaker.stop()
             override fun toggleConversationMode() = voice.toggleConversation()
+            override fun toggleMute() = voice.toggleMute()
             override fun toggleScreen() = screen.setAttach(!screen.attach.value)
             override fun switchLanguage() = voice.setLanguage(if (voice.language == "es") "en" else "es")
 
@@ -94,6 +98,7 @@ fun PanelRoute(
             voice = voiceState,
             speaking = speaking,
             conversationMode = conversationMode,
+            muted = muted,
             toolActivity = toolActivity,
             pendingAction = pendingAction,
             screenAvailable = screenAvailable,
@@ -102,6 +107,9 @@ fun PanelRoute(
             suggestions = suggestions,
         ),
         actions = actions,
+        level = {
+            if (voice.speaker.audible.value) voice.speaker.level.value else (voice.state.value as? VoiceState.Listening)?.level ?: 0f
+        },
     )
 }
 
@@ -109,12 +117,12 @@ fun PanelRoute(
 @Composable
 private fun suggestions(screenAvailable: Boolean, webSearch: Boolean): List<Suggestion> = buildList {
     if (screenAvailable) {
-        add(Suggestion(stringResource(R.string.suggest_screen_label), stringResource(R.string.suggest_screen_prompt)))
+        add(Suggestion(stringResource(R.string.suggest_screen_label), stringResource(R.string.suggest_screen_prompt), AssistantIcons.Smartphone))
     }
-    add(Suggestion(stringResource(R.string.suggest_timer_label), stringResource(R.string.suggest_timer_prompt)))
-    add(Suggestion(stringResource(R.string.suggest_alarm_label), stringResource(R.string.suggest_alarm_prompt)))
+    add(Suggestion(stringResource(R.string.suggest_timer_label), stringResource(R.string.suggest_timer_prompt), AssistantIcons.Timer))
+    add(Suggestion(stringResource(R.string.suggest_alarm_label), stringResource(R.string.suggest_alarm_prompt), AssistantIcons.Alarm))
     if (webSearch) {
-        add(Suggestion(stringResource(R.string.suggest_news_label), stringResource(R.string.suggest_news_prompt)))
+        add(Suggestion(stringResource(R.string.suggest_news_label), stringResource(R.string.suggest_news_prompt), AssistantIcons.Public))
     }
     add(Suggestion(stringResource(R.string.suggest_idea_label), stringResource(R.string.suggest_idea_prompt)))
 }

@@ -130,7 +130,10 @@ class AssistantSession(context: Context) :
         wasConversing = false
         val willListen = converse || (!returning && (byWakeWord || voicePrefs.listenOnOpen))
         afterFirstFrame {
-            stopPanning()
+            settleWindow()
+            // The first time a process shows the panel the window is still being set up and what
+            // it was just told is lost, although reading it back says otherwise.
+            mainHandler.postDelayed(::settleWindow, SETTLE_AGAIN_MS)
             AssistantRuntime.engine.preload(ChatSession.FORM, chat::preface)
             voice.preload(imminent = willListen)
         }
@@ -200,6 +203,7 @@ class AssistantSession(context: Context) :
 
     private companion object {
         const val NO_CONVERSATION = -1L
+        const val SETTLE_AGAIN_MS = 400L
     }
 
     /** Runs [work] on the main thread once the panel has actually been drawn, and only once. */
@@ -209,12 +213,16 @@ class AssistantSession(context: Context) :
      * screen with an empty band where it should have been. The mode only reaches a window that
      * is already on screen through the window manager; set any earlier, the system replaces it.
      */
-    private fun stopPanning() {
+    private fun settleWindow() {
         val panel = window.window ?: return
         val decor = panel.decorView
         if (!decor.isAttachedToWindow) return
         val attributes = panel.attributes
         attributes.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        // Session windows also come with a translucent gesture bar, whose dark band cuts the light
+        // off at its brightest.
+        @Suppress("DEPRECATION")
+        attributes.flags = attributes.flags and WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION.inv()
         runCatching { panel.windowManager.updateViewLayout(decor, attributes) }
             .onFailure { Log.w(AssistantService.TAG, "Could not set the panel's keyboard mode", it) }
     }

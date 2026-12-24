@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -35,24 +36,21 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilledIconToggleButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.SuggestionChip
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,15 +62,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.localassistant.R
@@ -83,8 +83,8 @@ import dev.localassistant.tools.ActionKind
 import dev.localassistant.tools.PendingAction
 import dev.localassistant.tools.ToolActivity
 import dev.localassistant.ui.components.ChatMessageList
+import dev.localassistant.ui.components.VoiceGlow
 import dev.localassistant.ui.components.VoiceMode
-import dev.localassistant.ui.components.VoiceOrb
 import dev.localassistant.ui.components.displayModelName
 import dev.localassistant.ui.theme.AssistantIcons
 import dev.localassistant.ui.theme.LargeTouch
@@ -94,12 +94,18 @@ import java.util.Locale
 
 /**
  * The assistant as a sheet over whatever app is open, laid out to be used at a glance and with
- * a thumb: the voice button is also the status display. Tapping outside dismisses the sheet;
- * tapping inside only silences the voice, so a stray touch never loses the conversation.
- * [startTyping] opens it with the keyboard composer instead of the voice button.
+ * a thumb. Tapping outside dismisses the sheet; tapping inside only silences the voice, so a
+ * stray touch never loses the conversation. A live conversation takes the whole screen instead.
+ * [startTyping] opens it with the keyboard; [level] is how loud whoever is talking is right now.
  */
 @Composable
-fun PanelScreen(state: PanelUiState, actions: PanelActions, startTyping: Boolean = false) {
+fun PanelScreen(state: PanelUiState, actions: PanelActions, startTyping: Boolean = false, level: () -> Float = { 0f }) {
+    var typing by rememberSaveable { mutableStateOf(startTyping) }
+    VoiceHaptics(state.voiceMode)
+    if (state.conversationMode) {
+        LiveScreen(state, actions, level, onType = { typing = true })
+        return
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -117,37 +123,44 @@ fun PanelScreen(state: PanelUiState, actions: PanelActions, startTyping: Boolean
                 .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {
                     if (state.speaking) actions.stopSpeaking()
                 },
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
-            tonalElevation = 2.dp,
         ) {
-            Column(
-                Modifier
-                    .navigationBarsPadding()
-                    .padding(start = Spacing.l, end = Spacing.l, bottom = Spacing.l)
-                    .animateContentSize(),
-                verticalArrangement = Arrangement.spacedBy(Spacing.m),
-            ) {
-                DragHandle()
-                PanelHeader(state, actions)
-                if (state.isEmpty) {
-                    Greeting(state.suggestions, onSuggestion = actions::send)
-                } else {
-                    // The conversation gives way first when the keyboard leaves little room, so the
-                    // composer being typed into never ends up off screen.
-                    Conversation(state, actions, Modifier.weight(1f, fill = false))
+            Box {
+                VoiceGlow(state.voiceMode, level, crest = SHEET_CREST, modifier = Modifier.matchParentSize())
+                Column(
+                    Modifier
+                        .navigationBarsPadding()
+                        .padding(start = Spacing.l, end = Spacing.l, bottom = Spacing.l)
+                        .animateContentSize(),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.m),
+                ) {
+                    DragHandle()
+                    PanelHeader(state, actions)
+                    if (state.isEmpty) {
+                        Greeting(state.suggestions, onSuggestion = actions::send)
+                    } else {
+                        // The conversation gives way first when the keyboard leaves little room, so the
+                        // composer being typed into never ends up off screen.
+                        Conversation(state, actions, Modifier.weight(1f, fill = false))
+                    }
+                    PanelNotices(state, actions)
+                    Composer(state, actions, typing, onTyping = { typing = it })
                 }
-                state.pendingAction?.let { PendingActionCard(it, actions) }
-                ErrorCard(state.error, onOpenModels = actions::openModels)
-                if (state.error == null && !state.generating && state.context.nearlyFull) {
-                    ContextCard(state.context, onNewConversation = actions::newConversation)
-                }
-                VoiceSetupCard(state.voice, onOpenSettings = actions::openVoiceSettings)
-                PanelToggles(state, actions)
-                Composer(state, actions, startTyping)
             }
         }
     }
+}
+
+/** Whatever needs the user before the conversation can go on: a decision, a failure or a missing permission. */
+@Composable
+internal fun PanelNotices(state: PanelUiState, actions: PanelActions) {
+    state.pendingAction?.let { PendingActionCard(it, actions) }
+    ErrorCard(state.error, onOpenModels = actions::openModels)
+    if (state.error == null && !state.generating && state.context.nearlyFull) {
+        ContextCard(state.context, onNewConversation = actions::newConversation)
+    }
+    VoiceSetupCard(state.voice, onOpenSettings = actions::openVoiceSettings)
 }
 
 @Composable
@@ -164,8 +177,9 @@ private fun DragHandle() {
 /** Only what the sheet itself needs; spaced so "new" and "close" are not mistaken for each other. */
 @Composable
 private fun PanelHeader(state: PanelUiState, actions: PanelActions) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
         EngineBadge(state.engine, Modifier.weight(1f))
+        LanguageButton(state.language, actions::switchLanguage)
         if (state.messages.isNotEmpty()) {
             IconButton(onClick = actions::newConversation) {
                 Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.panel_new_conversation))
@@ -177,24 +191,24 @@ private fun PanelHeader(state: PanelUiState, actions: PanelActions) {
     }
 }
 
+/** The model is only worth naming while it keeps the user waiting or cannot be used. */
 @Composable
 private fun EngineBadge(engine: EngineState, modifier: Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
         when (engine) {
-            is EngineState.Loading -> CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+            is EngineState.Loading -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
             else -> Icon(
                 AssistantIcons.Sparkle,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(22.dp),
             )
         }
         val label = when (engine) {
             is EngineState.Loading -> stringResource(R.string.panel_loading_model, displayModelName(engine.model))
-            is EngineState.Ready -> stringResource(R.string.panel_model_ready, displayModelName(engine.model), engine.backend)
             is EngineState.Failed -> stringResource(R.string.panel_model_failed, displayModelName(engine.model))
             EngineState.NoModel -> stringResource(R.string.panel_no_model_short)
-            EngineState.Idle -> stringResource(R.string.app_name)
+            is EngineState.Ready, EngineState.Idle -> return@Row
         }
         Text(
             label,
@@ -206,23 +220,37 @@ private fun EngineBadge(engine: EngineState, modifier: Modifier) {
     }
 }
 
+@Composable
+internal fun LanguageButton(language: String, onClick: () -> Unit) {
+    val name = languageName(language)
+    TextButton(onClick = onClick, modifier = Modifier.semantics { contentDescription = name }) {
+        Icon(AssistantIcons.Translate, contentDescription = null, modifier = Modifier.size(18.dp))
+        Text(language.uppercase(Locale.ROOT), style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = Spacing.s))
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Greeting(suggestions: List<Suggestion>, onSuggestion: (String) -> Unit) {
-    Column(Modifier.padding(vertical = Spacing.s), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
-        Text(stringResource(R.string.panel_greeting), style = MaterialTheme.typography.headlineSmall)
-        Text(
-            stringResource(R.string.panel_greeting_body),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    Column(Modifier.padding(bottom = Spacing.m), verticalArrangement = Arrangement.spacedBy(Spacing.xl)) {
+        Text(stringResource(R.string.panel_greeting), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Medium)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
             suggestions.forEach { suggestion ->
-                SuggestionChip(
+                Surface(
                     onClick = { onSuggestion(suggestion.prompt) },
-                    label = { Text(suggestion.label, style = MaterialTheme.typography.labelLarge) },
-                    modifier = Modifier.height(ChipHeight),
-                )
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                ) {
+                    Row(
+                        Modifier.height(ChipHeight).padding(start = Spacing.l, end = 20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.s),
+                    ) {
+                        Icon(suggestion.icon, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Text(suggestion.label, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
             }
         }
     }
@@ -277,24 +305,27 @@ private fun PendingActionCard(action: PendingAction, actions: PanelActions) {
         ActionKind.PAY -> Icons.Filled.ShoppingCart to stringResource(R.string.panel_action_pay_title)
         ActionKind.CONFIRM -> Icons.Filled.Warning to stringResource(R.string.panel_action_confirm_title)
     }
-    val onContainer = MaterialTheme.colorScheme.onSecondaryContainer
-    Surface(
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.m)) {
+    val scheme = MaterialTheme.colorScheme
+    // What it is first and large, then when or to whom: the tools join them with a dot.
+    val parts = action.detail.split(" · ", limit = 2)
+    Surface(shape = MaterialTheme.shapes.extraLarge, color = scheme.primaryContainer, contentColor = scheme.onPrimaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(Spacing.l), verticalArrangement = Arrangement.spacedBy(Spacing.l)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
-                Icon(icon, contentDescription = null, tint = onContainer)
-                Text(title, style = MaterialTheme.typography.titleMedium, color = onContainer)
+                Box(Modifier.size(40.dp).background(scheme.primary, CircleShape), contentAlignment = Alignment.Center) {
+                    Icon(icon, contentDescription = null, tint = scheme.onPrimary, modifier = Modifier.size(22.dp))
+                }
+                Text(title, style = MaterialTheme.typography.titleMedium)
             }
-            Text(action.detail, style = MaterialTheme.typography.titleLarge, color = onContainer)
-            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.l)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                Text(parts.first(), style = MaterialTheme.typography.headlineSmall)
+                parts.getOrNull(1)?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.m)) {
                 OutlinedButton(
                     onClick = actions::discardAction,
                     modifier = Modifier.weight(1f).height(LargeTouch),
-                    border = BorderStroke(1.dp, onContainer),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = onContainer),
+                    border = BorderStroke(1.dp, scheme.onPrimaryContainer),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = scheme.onPrimaryContainer),
                 ) { Text(stringResource(R.string.panel_action_discard), style = MaterialTheme.typography.titleMedium) }
                 Button(
                     onClick = actions::confirmAction,
@@ -375,45 +406,6 @@ private fun VoiceSetupCard(voice: VoiceState, onOpenSettings: () -> Unit) {
     }
 }
 
-/** Settings worth changing mid-conversation, each with a label so none has to be guessed. */
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun PanelToggles(state: PanelUiState, actions: PanelActions) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(Spacing.s), verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-        ToggleChip(
-            label = stringResource(R.string.panel_conversation),
-            icon = AssistantIcons.GraphicEq,
-            selected = state.conversationMode,
-            onClick = actions::toggleConversationMode,
-        )
-        AssistChip(
-            onClick = actions::switchLanguage,
-            label = { Text(languageName(state.language), style = MaterialTheme.typography.labelLarge) },
-            leadingIcon = { Icon(AssistantIcons.Translate, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) },
-            modifier = Modifier.height(ChipHeight),
-        )
-        if (state.screenAvailable) {
-            ToggleChip(
-                label = stringResource(R.string.panel_use_screen),
-                icon = AssistantIcons.Smartphone,
-                selected = state.screenAttached,
-                onClick = actions::toggleScreen,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ToggleChip(label: String, icon: ImageVector, selected: Boolean, onClick: () -> Unit) {
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = { Text(label, style = MaterialTheme.typography.labelLarge) },
-        leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) },
-        modifier = Modifier.height(ChipHeight),
-    )
-}
-
 /** A language's own name for itself, which is how people look for it. */
 private fun languageName(tag: String): String {
     val locale = Locale.forLanguageTag(tag)
@@ -421,119 +413,137 @@ private fun languageName(tag: String): String {
 }
 
 /**
- * The voice button with what it is doing written underneath. Typing stays one tap away rather
- * than always on screen, so nothing competes with the button.
+ * One bar for every way in: write in it, talk to it once, or start a live conversation. While
+ * something is going on the bar gives its place to what that is and a button to stop it.
  */
 @Composable
-private fun Composer(state: PanelUiState, actions: PanelActions, startTyping: Boolean) {
-    var typing by rememberSaveable { mutableStateOf(startTyping) }
+private fun Composer(state: PanelUiState, actions: PanelActions, typing: Boolean, onTyping: (Boolean) -> Unit) {
     var input by rememberSaveable { mutableStateOf("") }
-    val mode = state.voiceMode
-    val listening = state.voice as? VoiceState.Listening
-    val caption = voiceCaption(state)
-    val orbLabel = voiceActionLabel(mode)
-    val captionModifier = Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }
-    VoiceHaptics(mode)
-
-    if (typing) {
-        val focus = remember { FocusRequester() }
-        LaunchedEffect(Unit) { focus.requestFocus() }
-        val submit = {
-            if (input.isNotBlank()) {
-                actions.send(input)
-                input = ""
-            }
-        }
-        Column(verticalArrangement = Arrangement.spacedBy(Spacing.s)) {
-            if (mode != VoiceMode.IDLE) {
-                Text(
-                    caption,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = captionModifier,
-                )
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    modifier = Modifier.weight(1f).focusRequester(focus),
-                    placeholder = { Text(stringResource(R.string.panel_hint)) },
-                    shape = RoundedCornerShape(28.dp),
-                    maxLines = 5,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { submit() }),
-                    trailingIcon = if (input.isNotBlank() && !state.generating) {
-                        {
-                            IconButton(onClick = submit) {
-                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.panel_send))
-                            }
-                        }
-                    } else {
-                        null
-                    },
-                )
-                VoiceOrb(
-                    mode = mode,
-                    level = listening?.level ?: 0f,
-                    hearingSpeech = listening?.hearingSpeech == true,
-                    contentDescription = orbLabel,
-                    onClick = {
-                        // Going back to the voice layout is what the microphone is for.
-                        if (mode == VoiceMode.IDLE) typing = false
-                        onVoiceTap(state, actions)
-                    },
-                    size = CompactOrbSize,
-                )
-            }
-        }
-    } else {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                FilledTonalIconButton(
-                    onClick = {
-                        // Left on, the microphone sent whatever it heard while the user typed.
-                        if (listening != null) actions.toggleListening()
-                        typing = true
-                    },
-                    modifier = Modifier.align(Alignment.CenterStart).size(LargeTouch),
-                ) {
-                    Icon(AssistantIcons.Keyboard, contentDescription = stringResource(R.string.panel_type))
+    val busy = state.voiceMode != VoiceMode.IDLE
+    if (busy) {
+        ActivityBar(state, actions)
+        if (!typing) return
+    }
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Spacing.s)) {
+        Surface(
+            onClick = { onTyping(true) },
+            enabled = !typing,
+            shape = RoundedCornerShape(BarHeight / 2),
+            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+            modifier = Modifier.weight(1f).heightIn(min = BarHeight),
+        ) {
+            Row(Modifier.padding(horizontal = Spacing.s), verticalAlignment = Alignment.CenterVertically) {
+                if (state.screenAvailable) ScreenToggle(state.screenAttached, actions::toggleScreen)
+                Box(Modifier.weight(1f).padding(start = Spacing.m), contentAlignment = Alignment.CenterStart) {
+                    if (typing) {
+                        InputField(input, onInput = { input = it }, onSubmit = {
+                            if (input.isNotBlank()) actions.send(input)
+                            input = ""
+                        })
+                    }
+                    if (input.isEmpty()) Hint()
                 }
-                VoiceOrb(
-                    mode = mode,
-                    level = listening?.level ?: 0f,
-                    hearingSpeech = listening?.hearingSpeech == true,
-                    contentDescription = orbLabel,
-                    onClick = { onVoiceTap(state, actions) },
-                    size = OrbSize,
-                )
+                if (input.isNotBlank()) {
+                    FilledIconButton(onClick = {
+                        actions.send(input)
+                        input = ""
+                    }, modifier = Modifier.size(48.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.panel_send))
+                    }
+                } else {
+                    IconButton(onClick = {
+                        onTyping(false)
+                        actions.toggleListening()
+                    }, modifier = Modifier.size(48.dp)) {
+                        Icon(AssistantIcons.Mic, contentDescription = stringResource(R.string.panel_listen), tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
             }
-            Text(
-                caption,
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = captionModifier,
-            )
+        }
+        if (!busy) {
+            FilledIconButton(onClick = {
+                onTyping(false)
+                actions.toggleConversationMode()
+            }, modifier = Modifier.size(BarHeight)) {
+                Icon(AssistantIcons.GraphicEq, contentDescription = stringResource(R.string.panel_conversation), modifier = Modifier.size(28.dp))
+            }
         }
     }
 }
 
-/** What a tap on the voice button does depends on what it is showing. */
-private fun onVoiceTap(state: PanelUiState, actions: PanelActions) = when (state.voiceMode) {
-    // In conversation mode the microphone is already open, so interrupting only silences the reply;
-    // toggling would end the conversation.
-    VoiceMode.SPEAKING -> if (state.conversationMode) actions.stopSpeaking() else actions.toggleListening()
-    VoiceMode.WORKING -> if (state.generating) actions.stopGenerating() else actions.toggleListening()
-    VoiceMode.IDLE, VoiceMode.LISTENING -> actions.toggleListening()
+@Composable
+private fun Hint() = Text(
+    stringResource(R.string.panel_hint),
+    style = MaterialTheme.typography.bodyLarge,
+    color = MaterialTheme.colorScheme.onSurfaceVariant,
+    maxLines = 1,
+    overflow = TextOverflow.Ellipsis,
+)
+
+@Composable
+private fun InputField(input: String, onInput: (String) -> Unit, onSubmit: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    val hint = stringResource(R.string.panel_hint)
+    BasicTextField(
+        value = input,
+        onValueChange = onInput,
+        modifier = Modifier.fillMaxWidth().padding(vertical = Spacing.l).focusRequester(focus).semantics { contentDescription = hint },
+        textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+        maxLines = 5,
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
+        keyboardActions = KeyboardActions(onSend = { onSubmit() }),
+    )
 }
 
 @Composable
-private fun voiceCaption(state: PanelUiState): String = when (state.voiceMode) {
+private fun ScreenToggle(attached: Boolean, onClick: () -> Unit) {
+    val label = stringResource(R.string.panel_use_screen)
+    FilledIconToggleButton(
+        checked = attached,
+        onCheckedChange = { onClick() },
+        modifier = Modifier.size(48.dp),
+        colors = IconButtonDefaults.filledIconToggleButtonColors(containerColor = Color.Transparent),
+    ) { Icon(AssistantIcons.Smartphone, contentDescription = label) }
+}
+
+/** What is going on, large enough to read at arm's length, and the one button that ends it. */
+@Composable
+private fun ActivityBar(state: PanelUiState, actions: PanelActions) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = ActivityHeight),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.l),
+    ) {
+        Text(
+            voiceCaption(state),
+            style = MaterialTheme.typography.headlineSmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        FilledIconButton(
+            onClick = { stopWhatever(state, actions) },
+            modifier = Modifier.size(StopSize),
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = MaterialTheme.colorScheme.inverseSurface,
+                contentColor = MaterialTheme.colorScheme.inverseOnSurface,
+            ),
+        ) {
+            Icon(AssistantIcons.Stop, contentDescription = stopLabel(state.voiceMode), modifier = Modifier.size(32.dp))
+        }
+    }
+}
+
+private fun stopWhatever(state: PanelUiState, actions: PanelActions) = when (state.voiceMode) {
+    VoiceMode.SPEAKING -> actions.stopSpeaking()
+    VoiceMode.WORKING -> if (state.generating) actions.stopGenerating() else actions.toggleListening()
+    VoiceMode.LISTENING, VoiceMode.IDLE -> actions.toggleListening()
+}
+
+@Composable
+internal fun voiceCaption(state: PanelUiState): String = when (state.voiceMode) {
     VoiceMode.SPEAKING -> stringResource(R.string.panel_speaking)
     VoiceMode.WORKING -> when {
         state.voice is VoiceState.Transcribing -> stringResource(R.string.panel_transcribing)
@@ -543,14 +553,13 @@ private fun voiceCaption(state: PanelUiState): String = when (state.voiceMode) {
     VoiceMode.LISTENING -> stringResource(
         if ((state.voice as? VoiceState.Listening)?.hearingSpeech == true) R.string.panel_hearing else R.string.panel_listening,
     )
-    VoiceMode.IDLE -> stringResource(if (state.conversationMode) R.string.panel_conversation_on else R.string.panel_tap_to_talk)
+    VoiceMode.IDLE -> stringResource(if (state.muted) R.string.live_muted else R.string.panel_tap_to_talk)
 }
 
 @Composable
-private fun voiceActionLabel(mode: VoiceMode): String = stringResource(
+private fun stopLabel(mode: VoiceMode): String = stringResource(
     when (mode) {
-        VoiceMode.IDLE -> R.string.panel_listen
-        VoiceMode.LISTENING -> R.string.panel_stop_listening
+        VoiceMode.IDLE, VoiceMode.LISTENING -> R.string.panel_stop_listening
         VoiceMode.WORKING -> R.string.panel_stop
         VoiceMode.SPEAKING -> R.string.panel_interrupt
     },
@@ -575,7 +584,9 @@ private fun VoiceHaptics(mode: VoiceMode) {
 
 // Sized for a glance and a thumb, above Material's 48 dp minimum.
 private val ChipHeight = 48.dp
-private val OrbSize = 136.dp
-private val CompactOrbSize = 72.dp
+private val BarHeight = 64.dp
+private val StopSize = 72.dp
+private val ActivityHeight = 112.dp
+private val SHEET_CREST = 260.dp
 
 private val MAX_SHEET_WIDTH = 640.dp
