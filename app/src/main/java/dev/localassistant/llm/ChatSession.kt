@@ -432,6 +432,7 @@ class ChatSession(
     private suspend fun runWithTools(engine: LlmEngine, window: List<ChatMessage>, listener: ReplyListener?) {
         val available = if (engine.supportsTools) tools?.available().orEmpty() else emptyList()
         var conversation = window
+        var toolRan = false
         for (round in 0 until MAX_TOOL_ROUNDS) {
             val offered = if (round == MAX_TOOL_ROUNDS - 1) emptyList() else available
             val requested = mutableListOf<ToolCall>()
@@ -450,6 +451,7 @@ class ChatSession(
                     is GenerationEvent.ToolRequest -> requested += event.call
                     // "I'll look it up now." stayed glued to the answer that followed the search.
                     GenerationEvent.ToolRan -> {
+                        toolRan = true
                         replyText = ""
                         spoken = ""
                         showReply("")
@@ -465,7 +467,16 @@ class ChatSession(
                     }
                 }
             }
-            if (requested.isEmpty()) return
+            if (requested.isEmpty()) {
+                if (!toolRan && FalseClaim.of(spoken)) {
+                    Log.w(TAG, "Reply claimed an action no tool performed")
+                    val honest = FalseClaim.correction(language() == "es")
+                    _messages.update { list -> list.dropLast(1) + list.last().copy(text = honest) }
+                    listener?.onChunk(" $honest")
+                }
+                return
+            }
+            toolRan = true
 
             val results = requested.map { call ->
                 val tool = offered.firstOrNull { it.name == call.name }

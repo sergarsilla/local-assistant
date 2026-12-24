@@ -23,6 +23,18 @@ internal object Reminder {
         val isReminder: Boolean,
     )
 
+    /**
+     * The date [folded] names as a day of a month, in the year said or this one, without moving it
+     * to next year: "qué día fue el 11 de noviembre" asks about a date that may have gone by.
+     */
+    fun exactDate(folded: String, today: LocalDate): LocalDate? {
+        val match = DATES.first().regex.find(folded) ?: return null
+        val day = number(match.groupValues[1]) ?: return null
+        val month = MONTHS[match.groupValues[2]] ?: return null
+        val year = match.groupValues[3].toIntOrNull() ?: today.year
+        return runCatching { LocalDate.of(year, month, day) }.getOrNull()
+    }
+
     /** True for a reminder request at all, with or without a day or time. */
     fun isRequest(folded: String) = TRIGGER.containsMatchIn(folded)
 
@@ -101,7 +113,7 @@ internal object Reminder {
     private const val EVENING_HOUR = 21
 
     private val TRIGGER = Regex(
-        """^(?:(?:ponme|pon|crea(?:me)?|anade(?:me)?|hazme|programa(?:me)?|apunta(?:me)?|agenda(?:me)?) (?:un |una )?""" +
+        """^(?:(?:ponme|pon|ponemos|ponnos|pongamos|crea(?:me)?|creame|anade(?:me)?|hazme|programa(?:me)?|apunta(?:me)?|agenda(?:me)?|quiero) (?:un |una )?""" +
             """(?:(?:recordatorio|aviso|evento)(?: para| de| que)?|(?=(?:cita|reunion)\b))|""" +
             """(?:(?:ponme|pon|crea(?:me)?|anade(?:me)?|apunta(?:me)?) )?(?:en el calendario|en la agenda)(?: que)?|""" +
             """recuerdame(?: que)?|""" +
@@ -188,6 +200,8 @@ internal object Reminder {
         },
     )
 
-    private val LEADING_CONNECTOR = Regex("""^(?:(?:de|que|para|a|el|la|to|about|for|,)\s+)+""", RegexOption.IGNORE_CASE)
+    // Speech adds fillers ("eh, de dentista") that are not part of the subject.
+    private val LEADING_CONNECTOR =
+        Regex("""^(?:(?:de|que|para|a|el|la|to|about|for|eh|em|ehm|pues|bueno|vale|um|uh|,)[,.]?\s+)+""", RegexOption.IGNORE_CASE)
     private val TRAILING_CONNECTOR = Regex("""(?:\s+(?:de|para|a|el|la|y|to|on|at|,))+$""", RegexOption.IGNORE_CASE)
 }

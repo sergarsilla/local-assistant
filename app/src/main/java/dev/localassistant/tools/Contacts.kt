@@ -15,6 +15,21 @@ object ContactMatcher {
     private const val PREFIX = 3
     private const val MIN_PREFIX = 3
 
+    /** "Mi padre" is saved as "Papá" far more often than as "Padre". */
+    val RELATIONS: Map<String, Set<String>> = mapOf(
+        "padre" to setOf("padre", "papa", "papi", "pa"),
+        "papa" to setOf("papa", "padre", "papi"),
+        "madre" to setOf("madre", "mama", "mami", "ma"),
+        "mama" to setOf("mama", "madre", "mami"),
+        "abuela" to setOf("abuela", "yaya", "abu", "abuelita"),
+        "abuelo" to setOf("abuelo", "yayo", "abu", "abuelito"),
+        "hermano" to setOf("hermano", "tete", "bro"),
+        "hermana" to setOf("hermana", "tata", "sis"),
+        "dad" to setOf("dad", "daddy", "father", "papa"),
+        "mum" to setOf("mum", "mom", "mother", "mama"),
+        "mom" to setOf("mom", "mum", "mother", "mama"),
+    )
+
     /** Contacts ranked by how well they match [query]; only real matches are returned. */
     fun match(query: String, contacts: List<Contact>): List<Contact> {
         val wanted = words(query).filter { it !in FILLER }
@@ -33,8 +48,9 @@ object ContactMatcher {
         // A whole word counts far more than a prefix: "Ana" is Ana García before it is Anabel.
         var total = 0
         for (word in wanted) {
+            val forms = RELATIONS[word] ?: setOf(word)
             total += when {
-                name.any { it == word } -> EXACT
+                name.any { it in forms } -> EXACT
                 // Only what was said can be the shorter one, and not by much: an initial in the
                 // address book used to match any word starting with that letter.
                 word.length >= MIN_PREFIX && name.any { it.startsWith(word) } -> PREFIX

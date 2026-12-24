@@ -44,4 +44,11 @@ class ContactMatcherTest {
         assertFalse(ContactMatcher.looksLikeNumber("Ana"))
         assertFalse(ContactMatcher.looksLikeNumber("12"))
     }
+
+    @Test
+    fun `family words find the nickname they are saved under`() {
+        val family = listOf(Contact("Papá", "600000011"), Contact("Mamá", "600000012"))
+        assertEquals(listOf(family[0]), ContactMatcher.match("mi padre", family))
+        assertEquals(listOf(family[1]), ContactMatcher.match("madre", family))
+    }
 }
