@@ -83,6 +83,8 @@ class AppReaderService : AccessibilityService() {
 /** Visible text of a window, in reading order, without the labels that only repeat it. */
 internal object ScreenText {
     const val MAX_CHARS = 6000
+    private const val SWITCHED_ON = "[switched on]"
+    private const val SWITCHED_OFF = "[switched off]"
 
     fun from(root: AccessibilityNodeInfo): String {
         val lines = mutableListOf<String>()
@@ -99,6 +101,9 @@ internal object ScreenText {
         if (!node.isPassword) {
             text?.let(out::add)
             description?.takeIf { it != text }?.let(out::add)
+            // Without it, every alarm in the clock read as if it were on.
+            @Suppress("DEPRECATION") // Its replacement needs Android 16.
+            if (node.isCheckable) out.add(if (node.isChecked) SWITCHED_ON else SWITCHED_OFF)
         }
         for (i in 0 until node.childCount) collect(node.getChild(i), out)
     }
